@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://llmkit.dev/schemas/completion_error.v2.schema.json",
+  "title": "CompletionStructuredError v2",
+  "type": "object",
+  "required": [
+    "ok",
+    "schema_version",
+    "trace",
+    "endpoint",
+    "error"
+  ],
+  "properties": {
+    "ok": {
+      "const": false
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "trace": {
+      "type": "object",
+      "required": [
+        "trace_id",
+        "llmkit_request_id",
+        "caller_request_id"
+      ],
+      "properties": {
+        "trace_id": {
+          "type": "string"
+        },
+        "llmkit_request_id": {
+          "type": "string"
+        },
+        "caller_request_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "endpoint": {
+      "$ref": "endpoint_metadata.v2.schema.json"
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "type",
+        "source",
+        "retryability",
+        "safe_message",
+        "http_status",
+        "provider_error_code",
+        "raw_ref",
+        "details"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "timeout",
+            "auth_failure",
+            "rate_limit",
+            "model_not_found",
+            "provider_error",
+            "malformed_response",
+            "network_error",
+            "content_filter",
+            "budget_exceeded_service",
+            "invalid_request",
+            "unknown"
+          ]
+        },
+        "source": {
+          "enum": [
+            "provider",
+            "llmkit",
+            "network"
+          ]
+        },
+        "retryability": {
+          "enum": [
+            "retryable",
+            "maybe_retryable",
+            "not_retryable",
+            "unknown"
+          ]
+        },
+        "safe_message": {
+          "type": "string"
+        },
+        "http_status": {
+          "description": "Provider-origin or transport-observed status evidence. This field does not make the gateway-facing message contract HTTP-bound.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "provider_error_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "raw_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "details": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

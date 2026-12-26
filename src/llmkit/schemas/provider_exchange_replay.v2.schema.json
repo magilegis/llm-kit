@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://llmkit.dev/schemas/provider_exchange_replay.v2.schema.json",
+  "title": "ProviderExchangeReplay v2",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "kind",
+    "provider_id",
+    "endpoint_id",
+    "model_id",
+    "wire_format",
+    "dialect_id",
+    "raw_request_ref",
+    "raw_response_ref",
+    "normalized_response",
+    "normalized_error",
+    "known_divergences_observed"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "kind": {
+      "const": "provider_http_exchange"
+    },
+    "provider_id": {
+      "type": "string"
+    },
+    "endpoint_id": {
+      "type": "string"
+    },
+    "model_id": {
+      "type": "string"
+    },
+    "wire_format": {
+      "type": "string"
+    },
+    "dialect_id": {
+      "type": "string"
+    },
+    "raw_request_ref": {
+      "type": "string"
+    },
+    "raw_response_ref": {
+      "type": "string"
+    },
+    "normalized_response": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "normalized_error": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "known_divergences_observed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": true
+}

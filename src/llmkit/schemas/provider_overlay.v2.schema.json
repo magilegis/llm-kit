@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://llmkit.dev/schemas/provider_overlay.v2.schema.json",
+  "title": "ProviderOverlay v2",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "endpoint_id",
+    "provider_id",
+    "model_id",
+    "wire_format",
+    "dialect_id",
+    "known_divergences",
+    "overlay_source"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "endpoint_id": {
+      "type": "string"
+    },
+    "provider_id": {
+      "type": "string"
+    },
+    "model_id": {
+      "type": "string"
+    },
+    "wire_format": {
+      "enum": [
+        "openai_chat_completions",
+        "openai_responses",
+        "xai_responses",
+        "openai_compatible",
+        "anthropic",
+        "anthropic_compatible",
+        "google_generative_language",
+        "provider_native",
+        "custom"
+      ]
+    },
+    "dialect_id": {
+      "type": "string"
+    },
+    "known_divergences": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "affects",
+          "evidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "affects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "public_capability_effect": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "overlay_source": {
+      "type": "object",
+      "required": [
+        "source",
+        "confidence"
+      ],
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "confidence": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

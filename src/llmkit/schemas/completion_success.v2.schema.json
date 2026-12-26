@@ -1,0 +1,227 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://llmkit.dev/schemas/completion_success.v2.schema.json",
+  "title": "CompletionSuccess v2",
+  "type": "object",
+  "required": [
+    "ok",
+    "schema_version",
+    "trace",
+    "endpoint",
+    "capabilities",
+    "response",
+    "raw_refs"
+  ],
+  "properties": {
+    "ok": {
+      "const": true
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "trace": {
+      "type": "object",
+      "required": [
+        "trace_id",
+        "llmkit_request_id",
+        "caller_request_id"
+      ],
+      "properties": {
+        "trace_id": {
+          "type": "string"
+        },
+        "llmkit_request_id": {
+          "type": "string"
+        },
+        "caller_request_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "endpoint": {
+      "$ref": "endpoint_metadata.v2.schema.json"
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "direct",
+        "evidence"
+      ],
+      "properties": {
+        "direct": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "response": {
+      "type": "object",
+      "required": [
+        "content",
+        "tool_calls",
+        "finish_reason",
+        "usage",
+        "provider_metadata"
+      ],
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "reasoning": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool_calls": {
+          "type": "array"
+        },
+        "finish_reason": {
+          "type": "string"
+        },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "input_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "cached_input_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "output_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "reasoning_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "cost_usd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cost_breakdown": {
+              "type": "object",
+              "properties": {
+                "cached_input_cost_usd": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "uncached_input_cost_usd": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "output_cost_usd": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "reasoning_cost_usd": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": true
+        },
+        "provider_metadata": {
+          "type": "object"
+        },
+        "media": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "type",
+              "mime_type",
+              "source"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "mime_type": {
+                "type": "string"
+              },
+              "source": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "data": {
+                    "type": "string"
+                  },
+                  "file_id": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": true
+              },
+              "width": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "height": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "seed": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "revised_prompt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "raw_refs": {
+      "type": "object",
+      "required": [
+        "provider_request_ref",
+        "provider_response_ref"
+      ],
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

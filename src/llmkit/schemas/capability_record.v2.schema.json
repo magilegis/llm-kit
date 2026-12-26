@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://llmkit.dev/schemas/capability_record.v2.schema.json",
+  "title": "CapabilityRecord v2",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "endpoint_id",
+    "provider_id",
+    "model_id",
+    "model_endpoint_id",
+    "direct",
+    "evidence"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "endpoint_id": {
+      "type": "string"
+    },
+    "provider_id": {
+      "type": "string"
+    },
+    "model_id": {
+      "type": "string"
+    },
+    "direct": {
+      "type": "object",
+      "required": [
+        "text_input",
+        "image_input",
+        "tool_use",
+        "streaming",
+        "json_mode"
+      ],
+      "properties": {
+        "text_input": {
+          "type": "boolean"
+        },
+        "image_input": {
+          "type": "boolean"
+        },
+        "tool_use": {
+          "type": "boolean"
+        },
+        "streaming": {
+          "type": "boolean"
+        },
+        "json_mode": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "source",
+        "confidence",
+        "capability_scope",
+        "direct_image_input",
+        "source_refs"
+      ],
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "confidence": {
+          "type": "string"
+        },
+        "capability_scope": {
+          "const": "configured_model_endpoint"
+        },
+        "direct_image_input": {
+          "type": "boolean"
+        },
+        "source_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "negative_evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "model_endpoint_id": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": true
+}

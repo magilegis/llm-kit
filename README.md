@@ -37,22 +37,31 @@ It has three surfaces over the same core:
 
 ## Install
 
+Use Python 3.12 or later. Download
+[`llmkit-0.3.0-py3-none-any.whl`](https://github.com/magilegis/llm-kit/releases/download/v0.3.0/llmkit-0.3.0-py3-none-any.whl)
+from the [GitHub release](https://github.com/magilegis/llm-kit/releases/tag/v0.3.0).
+In the download directory on macOS or Linux, run
+
 ```bash
-pip install llmkit            # httpx only
-pip install "llmkit[tokens]"  # + tiktoken for exact token estimates
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install ./llmkit-0.3.0-py3-none-any.whl
+llmkit --version
 ```
 
-Python 3.12+ is required.
+For optional tokenizer support, run
+`python -m pip install './llmkit-0.3.0-py3-none-any.whl[tokens]'`.
+For [MagicELISP](https://github.com/magilegis/MagicELISP), start Emacs
+with the environment active and run `M-x magic-setup`. Emacs starts
+the helper automatically.
 
 ## Embedded library and stdio helper
 
 ```python
 from llmkit import LLMKit
 
-kit = LLMKit()
-print(kit.dispatch({...}))
-print(kit.capacity("generation", tiers={...}))
-print(kit.tokenize("hello"))
+with LLMKit() as kit:
+    print(kit.models())
 ```
 
 ```sh
@@ -67,10 +76,10 @@ provider's convention — see [`CONFIG.md`](CONFIG.md)), then run llm-kit:
 
 ```bash
 export DEEPSEEK_API_KEY="sk-..."
-llmkit --host 127.0.0.1 --port 8080
+llmkit serve --host 127.0.0.1 --port 8080
 ```
 
-Send a completion request:
+From a second terminal, send a completion request to the configured provider.
 
 ```bash
 curl -s http://127.0.0.1:8080/api/complete \
@@ -79,6 +88,7 @@ curl -s http://127.0.0.1:8080/api/complete \
     "schema_version": 1,
     "trace_id": "trace_demo_1",
     "caller_request_id": "req_1",
+    "caller": {"component": "quickstart"},
     "endpoint": {"endpoint_id": "deepseek-intl-openai", "model_id": "deepseek-v4-flash"},
     "messages": [{"role": "user", "content": "Say hello in one word."}],
     "generation": {"max_tokens": 32}
@@ -218,11 +228,11 @@ llm-kit assigns an `llmkit_request_id` and echoes all three back.
   "schema_version": 1,
   "trace_id": "trace_demo_1",
   "caller_request_id": "req_1",
-  "caller": {"client_id": "my-app"},
+  "caller": {"component": "quickstart", "client_id": "my-app"},
   "endpoint": {"endpoint_id": "deepseek-intl-openai", "model_id": "deepseek-v4-flash"},
   "messages": [{"role": "user", "content": "..."}],
   "generation": {"max_tokens": 1024, "temperature": 0.2, "stream": false, "json_mode": false},
-  "tools": [ "... optional provider-facing tool schemas ..." ],
+  "tools": [],
   "metadata": {}
 }
 ```

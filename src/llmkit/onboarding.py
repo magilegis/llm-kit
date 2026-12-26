@@ -33,20 +33,65 @@ AVAILABILITY_VALUES = (
     "error",
 )
 
+_SETTING_LABELS = {
+    "alibaba_coding_plan_api_key": "Alibaba Coding Plan · International",
+    "alibaba_coding_plan_cn_api_key": "Alibaba Coding Plan · China",
+    "alibaba_token_plan_api_key": "QwenCloud Token Plan · International",
+    "alibaba_token_plan_cn_api_key": "QwenCloud Token Plan · China",
+    "antigravity_cli_oauth_access_token": "Antigravity CLI Google sign-in",
+    "hunyuan_api_key": "Tencent Hunyuan API key",
+    "kimi_code_global_oauth_access_token": "Kimi Code Global · sign-in or API key",
+    "kimi_code_oauth_access_token": "Kimi Code China · sign-in or API key",
+    "minimax_code_api_key": "MiniMax Token Plan · International",
+    "minimax_code_cn_api_key": "MiniMax Token Plan · China",
+    "qianfan_api_key": "Baidu Qianfan API key",
+    "qwen_portal_api_key": "Qwen Portal token / API key",
+    "siliconflow_api_key": "SiliconFlow · Global",
+    "siliconflow_cn_api_key": "SiliconFlow · China",
+    "stepfun_api_key": "StepFun API key",
+    "xiaomi_api_key": "Xiaomi MiMo · pay-as-you-go",
+    "xiaomi_token_plan_sgp_api_key": "Xiaomi Token Plan · Singapore",
+    "xiaomi_token_plan_ams_api_key": "Xiaomi Token Plan · Europe",
+    "xiaomi_token_plan_cn_api_key": "Xiaomi Token Plan · China",
+    "zai_coding_oauth_access_token": "Z.ai GLM Coding Plan · sign-in",
+    "zenmux_api_key": "ZenMux API key",
+    "ark_api_key": "Volcengine Ark API key",
+}
+
 # Cosmetic provider labels only; provider identities still come from endpoints.
 _DISPLAY_NAMES = {
+    "alibaba-coding-plan": "Alibaba Coding Plan",
+    "alibaba-token-plan": "QwenCloud Token Plan",
+    "antigravity-cli": "Google Antigravity CLI",
     "cerebras": "Cerebras",
     "deepseek": "DeepSeek",
     "dashscope": "Alibaba DashScope / Qwen",
     "gemini": "Google Gemini",
     "glm": "GLM / BigModel China",
     "groq": "Groq",
+    "kimi-code": "Kimi Code China",
+    "kimi-code-global": "Kimi Code Global",
     "minimax": "MiniMax",
+    "minimax-code": "MiniMax Token Plan",
+    "minimax-code-cn": "MiniMax Token Plan China",
     "moonshot": "Moonshot / Kimi",
     "openai-codex": "OpenAI Codex (ChatGPT subscription)",
     "openrouter": "OpenRouter",
+    "qianfan": "Baidu Qianfan",
+    "qwen-portal": "Qwen Portal",
+    "siliconflow": "SiliconFlow Global",
+    "siliconflow-cn": "SiliconFlow China",
+    "stepfun": "StepFun",
+    "tencent-hunyuan": "Tencent Hunyuan",
+    "volcengine-ark": "ByteDance Volcengine Ark (Doubao)",
     "xai-oauth": "xAI Grok (SuperGrok subscription)",
+    "xiaomi": "Xiaomi MiMo",
+    "xiaomi-token-plan-ams": "Xiaomi Token Plan (Europe)",
+    "xiaomi-token-plan-cn": "Xiaomi Token Plan (China)",
+    "xiaomi-token-plan-sgp": "Xiaomi Token Plan (Singapore)",
     "zai": "Z.ai / GLM",
+    "zai-coding-plan": "Z.ai GLM Coding Plan (sign-in)",
+    "zenmux": "ZenMux",
 }
 
 _LOCAL_DEFAULTS = {
@@ -397,6 +442,7 @@ def _provider_auth_summary(
             status = setting_status(setting_id)
         safe = {
             "setting_id": setting_id,
+            "label": _SETTING_LABELS.get(setting_id, setting_id),
             "configured": bool(status.get("configured")),
             "state": status.get("state"),
             "source": status.get("source"),

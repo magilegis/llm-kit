@@ -29,8 +29,10 @@ It has three surfaces over the same core:
 - **Credential rotation.** Multiple keys per provider with tiered priority and
   passive rate-limit learning.
 - **Provider onboarding.** Guided local/custom endpoints, API-key storage,
-  Codex/xAI subscription login flows, account status and quota inspection over
-  the same service/stdio/HTTP surfaces.
+  Codex/xAI/Antigravity CLI/Z.ai Coding Plan/Kimi Code sign-in flows, plus
+  Chinese provider endpoints including Alibaba Coding/Token Plans, Baidu
+  Qianfan, SiliconFlow, StepFun, Xiaomi MiMo, MiniMax Token Plan, Qwen Portal,
+  Tencent Hunyuan, ByteDance Volcengine Ark (Doubao) and the ZenMux aggregator.
 - **Honest availability.** Catalogue membership is separate from credential,
   reachability, verification and quota availability (`verified`, `usable`,
   `authentication_required`, `quota_exhausted`, `unavailable`, `error`).
@@ -44,19 +46,19 @@ It has three surfaces over the same core:
 ## Install
 
 Use Python 3.12 or later. Download
-[`llmkit-0.3.1-py3-none-any.whl`](https://github.com/magilegis/llm-kit/releases/download/v0.3.1/llmkit-0.3.1-py3-none-any.whl)
-from the [GitHub release](https://github.com/magilegis/llm-kit/releases/tag/v0.3.1).
+[`llmkit-0.3.2-py3-none-any.whl`](https://github.com/magilegis/llm-kit/releases/download/v0.3.2/llmkit-0.3.2-py3-none-any.whl)
+from the [GitHub release](https://github.com/magilegis/llm-kit/releases/tag/v0.3.2).
 In the download directory on macOS or Linux, run
 
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install ./llmkit-0.3.1-py3-none-any.whl
+python -m pip install ./llmkit-0.3.2-py3-none-any.whl
 llmkit --version
 ```
 
 For optional tokenizer support, run
-`python -m pip install './llmkit-0.3.1-py3-none-any.whl[tokens]'`.
+`python -m pip install './llmkit-0.3.2-py3-none-any.whl[tokens]'`.
 For [MagicELISP](https://github.com/magilegis/MagicELISP), start Emacs
 with the environment active and run `M-x magic-setup`. Emacs starts
 the helper automatically.

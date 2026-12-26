@@ -75,6 +75,7 @@ from llmkit.transports import (
     DEFAULT_TIMEOUT,
     TRANSPORT_RATE_LIMIT_WAIT_CAP_SECONDS,
     AnthropicCompatTransport,
+    AntigravityAcpTransport,
     CodexResponsesTransport,
     GeminiDirectRestTransport,
     MidStreamDisconnectError,
@@ -149,6 +150,7 @@ class Service:
         gemini_transport: GeminiDirectRestTransport | None = None,
         codex_transport: CodexResponsesTransport | None = None,
         xai_transport: XAIResponsesTransport | None = None,
+        antigravity_transport: AntigravityAcpTransport | None = None,
         exchange_log_path: Path | None = None,
         magic_environment: dict[str, Any] | None = None,
     ) -> None:
@@ -159,6 +161,7 @@ class Service:
         self.gemini_transport = gemini_transport or GeminiDirectRestTransport()
         self.codex_transport = codex_transport or CodexResponsesTransport()
         self.xai_transport = xai_transport or XAIResponsesTransport()
+        self.antigravity_transport = antigravity_transport or AntigravityAcpTransport()
         self.exchange_log_path = exchange_log_path or (self.state.root / "provider-exchanges.jsonl")
         # Full-content provider exchange retention is opt-in. Explicitly passing
         # ``exchange_log_path=`` or setting LLMKIT_EXCHANGE_LOG=1 opts in; ordinary
@@ -256,8 +259,10 @@ class Service:
 
     def auth_accounts(self) -> dict[str, Any]:
         """List configured account/credential slots without exposing secrets."""
+        from llmkit.provider_auth import OAUTH_PROVIDERS
+
         accounts: list[dict[str, Any]] = []
-        for provider_id in sorted({"openai-codex", "xai-oauth"}):
+        for provider_id in sorted(OAUTH_PROVIDERS):
             status = oauth_status(provider_id)
             if status.get("configured") or status.get("expired") or status.get("source"):
                 accounts.append(
@@ -2658,6 +2663,7 @@ class Service:
                     endpoint,
                     api_key=api_key,
                     static_models=endpoint.models,
+                    runtime_headers=self._runtime_headers(endpoint.id),
                 )
                 return models
             except Exception:
@@ -2673,6 +2679,7 @@ class Service:
                     if credential_options
                     else "",
                     static_models=endpoint.models,
+                    runtime_headers=self._runtime_headers(endpoint.id),
                 )
                 return models
             except Exception:
@@ -2802,6 +2809,12 @@ class Service:
             value = self._resolve_setting(setting_id)
             if value:
                 headers[header_name] = value
+        if isinstance(getattr(endpoint, "metadata", None), dict) and endpoint.metadata.get(
+            "requires_kimi_headers"
+        ):
+            from llmkit.oauth_flows import kimi_common_headers
+
+            headers.update(kimi_common_headers())
         return headers
 
     def _parse_completion_request(self, payload: dict[str, Any]) -> CompletionRequest:

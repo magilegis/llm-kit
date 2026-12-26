@@ -92,6 +92,45 @@ writes SQLite databases, or modifies another application's credential store.
 `auth/logout` removes only llm-kit-owned credentials and reports whether
 external stores were preserved.
 
+### Additional onboarding providers and flows
+
+Provider-specific protocol details for the added providers were rebuilt from
+the latest Oh My Pi catalogue/auth rules (19.8.14) and kept inside llm-kit:
+
+- **Google Antigravity CLI** — `antigravity-cli` uses the official `agy acp`
+  CLI. Login runs `agy acp --login --gemini-dir <private temp dir>`, captures
+  the Google authorization URL, accepts the pasted code/callback URL via
+  `auth/login/submit`, imports the consumer OAuth grant, and deletes the
+  temporary login directory. `LLMKIT_AGY_PATH` (or `PI_AGY_PATH`) can point at
+  an existing binary; otherwise llm-kit verifies and installs the official
+  release under `~/.llmkit/antigravity/bin` only when login or inference is
+  requested. Inference stages the grant into a private per-request
+  `--gemini-dir` and speaks ACP over stdio; the user's global `agy`/keychain
+  account is never swapped. Passive `auth/status` performs no download or
+  process start.
+- **Z.ai GLM Coding Plan sign-in** — OAuth authorization-code exchange, Z.ai
+  business login, and llm-kit-named project-token provisioning (matching the
+  current Oh My Pi hook).
+- **Kimi Code Global / China** — separate regional deployments with
+  device-code OAuth, Kimi CLI fingerprint headers (`kimi-device-id` stays under
+  `~/.llmkit`), and optional `KIMI_CODE_GLOBAL_API_KEY` / `KIMI_API_KEY`
+  environment keys.
+- **Chinese API-key endpoints** — Alibaba Coding Plan (international/China),
+  Alibaba QwenCloud Token Plan (international/China), Qwen Portal, Baidu
+  Qianfan, SiliconFlow Global/China, StepFun, Xiaomi MiMo and its Singapore/
+  Europe/China Token Plan endpoints, MiniMax Token Plan Global/China, direct
+  Tencent Hunyuan, direct ByteDance Volcengine Ark (Doubao), and ZenMux (the
+  Oh My Pi aggregator carrying Tencent/Doubao and other Chinese models).
+- **Additional existing-provider endpoints** — MiniMax Token Plan variants,
+  Xiaomi Token Plan regions, and Z.ai OAuth coding-plan endpoint alongside the
+  existing API-key endpoints.
+
+Provider and endpoint availability is discoverable from `providers`,
+`models`, and `auth/status`; secret values are never returned. The direct
+Tencent and Volcengine Ark endpoints are provided even though Oh My Pi's
+current catalogue exposes those models through aggregators (not direct
+providers), and both allow custom deployment/model ids.
+
 Multiple keys can be supplied for one provider (tiered rotation); consult the
 endpoint's `auth_secret_refs` in the catalog for the additional ids it accepts.
 
@@ -105,7 +144,7 @@ The same operations are available over stdio JSON-RPC, HTTP, and `LLMKit`:
 | `models` | Catalogue rows plus `availability` (`verified`, `usable`, `authentication_required`, `quota_exhausted`, `unavailable`, `error`), `catalogued`, `credential_status`, `verified`, `reachable`, and reason fields. |
 | `auth/status` | **Passive** credential inspection. No refresh, login start, lock-file creation, state write, or external-store mutation. |
 | `auth/accounts` | Configured account/credential slots without secret values. |
-| `auth/login/start` | Start an OpenAI Codex (`device_code` or `browser` PKCE) or xAI Grok (`device_code`) login. Returns user code/URL, never the device code or verifier. |
+| `auth/login/start` | Start a supported login: OpenAI Codex (`device_code`/`browser` PKCE), xAI Grok (`device_code`), Google Antigravity CLI (`browser`/manual code via `agy acp --login`), Z.ai GLM Coding Plan (`browser`/manual code), or Kimi Code Global/China (`device_code`). Returns user code/URL, never the device code or verifier. |
 | `auth/login/poll` | Advance a device-code login session when the provider polling interval has elapsed. |
 | `auth/login/submit` | Submit a pasted redirect URL/code for a browser PKCE login session. |
 | `auth/login/cancel` | Cancel and forget an active login session. |

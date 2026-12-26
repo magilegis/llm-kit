@@ -31,6 +31,7 @@ from __future__ import annotations
 import httpx  # noqa: F401  (re-exported for monkeypatch of transports.httpx.Client)
 
 from llmkit.transports import anthropic as anthropic
+from llmkit.transports import antigravity as antigravity
 from llmkit.transports import codex as codex
 from llmkit.transports import deepseek as deepseek
 from llmkit.transports import gemini as gemini
@@ -38,6 +39,7 @@ from llmkit.transports import openai_compat as openai_compat
 from llmkit.transports import shared as shared
 from llmkit.transports import xai as xai
 from llmkit.transports.anthropic import *  # noqa: F401,F403
+from llmkit.transports.antigravity import AntigravityAcpTransport  # noqa: F401
 from llmkit.transports.codex import *  # noqa: F401,F403
 from llmkit.transports.deepseek import *  # noqa: F401,F403
 from llmkit.transports.gemini import *  # noqa: F401,F403

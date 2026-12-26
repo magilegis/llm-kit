@@ -55,19 +55,59 @@ from llmkit.xai_auth import (
 
 CODEX_PROVIDER_ID = "openai-codex"
 XAI_PROVIDER_ID = "xai-oauth"
+ANTIGRAVITY_PROVIDER_ID = "antigravity-cli"
+ZAI_CODING_PROVIDER_ID = "zai-coding-plan"
+KIMI_GLOBAL_PROVIDER_ID = "kimi-code-global"
+KIMI_CN_PROVIDER_ID = "kimi-code"
+ANTIGRAVITY_AUTH_SETTING_ID = "antigravity_cli_oauth_access_token"
+ZAI_CODING_OAUTH_SETTING_ID = "zai_coding_oauth_access_token"
+KIMI_GLOBAL_OAUTH_SETTING_ID = "kimi_code_global_oauth_access_token"
+KIMI_CN_OAUTH_SETTING_ID = "kimi_code_oauth_access_token"
 
 OAUTH_PROVIDERS: dict[str, dict[str, Any]] = {
     CODEX_PROVIDER_ID: {
         "display_name": "OpenAI Codex (ChatGPT subscription)",
         "login_methods": ["device_code", "browser"],
         "setting_id": CODEX_AUTH_SETTING_ID,
+        "env_candidates": [],
     },
     XAI_PROVIDER_ID: {
         "display_name": "xAI Grok (SuperGrok subscription)",
         "login_methods": ["device_code"],
         "setting_id": XAI_AUTH_SETTING_ID,
+        "env_candidates": [],
+    },
+    ANTIGRAVITY_PROVIDER_ID: {
+        "display_name": "Google Antigravity CLI (official agy ACP sign-in)",
+        "login_methods": ["browser"],
+        "setting_id": ANTIGRAVITY_AUTH_SETTING_ID,
+        "env_candidates": [],
+    },
+    ZAI_CODING_PROVIDER_ID: {
+        "display_name": "Z.ai GLM Coding Plan (sign-in)",
+        "login_methods": ["browser"],
+        "setting_id": ZAI_CODING_OAUTH_SETTING_ID,
+        "env_candidates": [],
+    },
+    KIMI_GLOBAL_PROVIDER_ID: {
+        "display_name": "Kimi Code Global (kimi.ai subscription)",
+        "login_methods": ["device_code"],
+        "setting_id": KIMI_GLOBAL_OAUTH_SETTING_ID,
+        "env_candidates": ["KIMI_CODE_GLOBAL_API_KEY"],
+    },
+    KIMI_CN_PROVIDER_ID: {
+        "display_name": "Kimi Code China (kimi.com subscription)",
+        "login_methods": ["device_code"],
+        "setting_id": KIMI_CN_OAUTH_SETTING_ID,
+        "env_candidates": ["KIMI_API_KEY", "KIMI_CODE_API_KEY"],
     },
 }
+
+OAUTH_SETTING_TO_PROVIDER: dict[str, str] = {
+    str(config["setting_id"]): provider
+    for provider, config in OAUTH_PROVIDERS.items()
+}
+OAUTH_SETTING_TO_PROVIDER[CODEX_ACCOUNT_SETTING_ID] = CODEX_PROVIDER_ID
 
 CODEX_AUTHORIZE_URL = "https://auth.openai.com/oauth/authorize"
 CODEX_DEVICE_USER_CODE_URL = "https://auth.openai.com/api/accounts/deviceauth/usercode"
@@ -303,7 +343,8 @@ def _stored_status(provider: str, entry: dict[str, Any] | None, *, now: float) -
     expired = isinstance(expires, (int, float)) and not isinstance(expires, bool) and float(expires) <= now
     refreshable = bool(isinstance(entry.get("refresh_token"), str) and entry.get("refresh_token"))
     account_id = entry.get("account_id")
-    return {
+    email = entry.get("email")
+    result = {
         "present": True,
         "configured": not expired,
         "state": "expired" if expired else "configured",
@@ -313,10 +354,36 @@ def _stored_status(provider: str, entry: dict[str, Any] | None, *, now: float) -
         "account_id": account_id if isinstance(account_id, str) and account_id else None,
         "source": "llm-kit",
     }
+    if isinstance(email, str) and email:
+        result["email"] = email
+    return result
+
+
+def _env_oauth_token(provider: str) -> tuple[str | None, str | None]:
+    config = OAUTH_PROVIDERS.get(provider, {})
+    for env_name in config.get("env_candidates", []) or []:
+        value = os.environ.get(env_name)
+        if value:
+            return value, f"environment:{env_name}"
+    return None, None
 
 
 def _external_oauth_status(provider: str, *, now: float) -> dict[str, Any]:
-    """Passive read of an existing external Codex/xAI credential."""
+    """Passive read of an existing external credential or explicit env token."""
+    del now
+    env_token, env_source = _env_oauth_token(provider)
+    if env_token:
+        return {
+            "present": False,
+            "configured": True,
+            "state": "configured",
+            "expired": False,
+            "refreshable": False,
+            "expires_at": None,
+            "account_id": None,
+            "source": env_source,
+        }
+    now = time.time()
     if provider == CODEX_PROVIDER_ID:
         status = load_codex_access_token(refresh_expired=False)
         path = "~/.codex/auth.json"
@@ -372,7 +439,16 @@ def _external_oauth_status(provider: str, *, now: float) -> dict[str, Any]:
             "source": f"external:{path}" if path_exists else None,
             "error": status.error if path_exists else None,
         }
-    return {"present": False, "configured": False, "state": "missing"}
+    return {
+        "present": False,
+        "configured": False,
+        "state": "missing",
+        "expired": False,
+        "refreshable": False,
+        "expires_at": None,
+        "account_id": None,
+        "source": None,
+    }
 
 
 def oauth_status(provider: str, *, now: float | None = None) -> dict[str, Any]:
@@ -421,10 +497,6 @@ def oauth_status(provider: str, *, now: float | None = None) -> dict[str, Any]:
 
 
 def setting_status(setting_id: str) -> dict[str, Any]:
-    if setting_id == CODEX_AUTH_SETTING_ID:
-        return oauth_status(CODEX_PROVIDER_ID)
-    if setting_id == XAI_AUTH_SETTING_ID:
-        return oauth_status(XAI_PROVIDER_ID)
     if setting_id == CODEX_ACCOUNT_SETTING_ID:
         status = oauth_status(CODEX_PROVIDER_ID)
         return {
@@ -436,7 +508,84 @@ def setting_status(setting_id: str) -> dict[str, Any]:
             "expired": bool(status.get("expired")),
             "refreshable": bool(status.get("refreshable")),
         }
+    provider = OAUTH_SETTING_TO_PROVIDER.get(setting_id)
+    if provider is not None:
+        status = dict(oauth_status(provider))
+        status["setting_id"] = setting_id
+        return status
     return api_key_status(setting_id)
+
+
+def load_stored_oauth_entry(provider: str) -> dict[str, Any] | None:
+    """Return a private copy of the stored OAuth entry for runtime transports."""
+    return _stored_oauth_entry(provider)
+
+
+def _store_oauth_entry(provider: str, entry: dict[str, Any]) -> None:
+    updated = {**entry, "updated_at": datetime.now(UTC).isoformat()}
+
+    def mutate(store: dict[str, Any]) -> None:
+        store["oauth"][provider] = updated
+
+    _update_store(mutate)
+
+
+def _refresh_antigravity_stored(entry: dict[str, Any]) -> dict[str, Any]:
+    from llmkit.antigravity_cli import AntigravityCliError, refresh_antigravity_token
+
+    try:
+        refreshed = refresh_antigravity_token(str(entry.get("refresh_token") or ""))
+    except AntigravityCliError as exc:
+        raise ValueError(str(exc)) from exc
+    updated = {
+        **entry,
+        "access_token": refreshed["access_token"],
+        "refresh_token": refreshed["refresh_token"],
+        "expires_at": refreshed["expires_at"],
+    }
+    if refreshed.get("email"):
+        updated["email"] = refreshed["email"]
+    if refreshed.get("account_id"):
+        updated["account_id"] = refreshed["account_id"]
+    _store_oauth_entry(ANTIGRAVITY_PROVIDER_ID, updated)
+    return {
+        "access_token": updated["access_token"],
+        "account_id": updated.get("account_id"),
+        "email": updated.get("email"),
+        "source": "llm-kit",
+        "error": None,
+    }
+
+
+def _refresh_zai_stored(entry: dict[str, Any]) -> dict[str, Any]:
+    from llmkit.oauth_flows import refresh_zai_token
+
+    refreshed = refresh_zai_token(entry)
+    updated = {**entry, **refreshed}
+    _store_oauth_entry(ZAI_CODING_PROVIDER_ID, updated)
+    return {
+        "access_token": updated["access_token"],
+        "account_id": updated.get("account_id"),
+        "email": updated.get("email"),
+        "source": "llm-kit",
+        "error": None,
+    }
+
+
+def _refresh_kimi_stored(provider: str, entry: dict[str, Any]) -> dict[str, Any]:
+    from llmkit.oauth_flows import KIMI_CN_AUTH_BASE, KIMI_GLOBAL_AUTH_BASE, refresh_kimi_token
+
+    auth_base = KIMI_GLOBAL_AUTH_BASE if provider == KIMI_GLOBAL_PROVIDER_ID else KIMI_CN_AUTH_BASE
+    refreshed = refresh_kimi_token(entry, auth_base=auth_base)
+    updated = {**entry, **refreshed}
+    _store_oauth_entry(provider, updated)
+    return {
+        "access_token": updated["access_token"],
+        "account_id": updated.get("account_id"),
+        "email": updated.get("email"),
+        "source": "llm-kit",
+        "error": None,
+    }
 
 
 def resolve_oauth_credential(
@@ -446,12 +595,15 @@ def resolve_oauth_credential(
     stored_entry = _stored_oauth_entry(provider)
     now = time.time()
     if _stored_entry_valid(stored_entry, now=now):
-        return {
+        result = {
             "access_token": str(stored_entry["access_token"]),
             "account_id": stored_entry.get("account_id"),
             "source": "llm-kit",
             "error": None,
         }
+        if stored_entry.get("email"):
+            result["email"] = stored_entry.get("email")
+        return result
     if stored_entry is not None and isinstance(stored_entry.get("access_token"), str):
         if refresh and isinstance(stored_entry.get("refresh_token"), str) and stored_entry.get("refresh_token"):
             try:
@@ -459,6 +611,12 @@ def resolve_oauth_credential(
                     refreshed = _refresh_codex_stored(stored_entry)
                 elif provider == XAI_PROVIDER_ID:
                     refreshed = _refresh_xai_stored(stored_entry)
+                elif provider == ANTIGRAVITY_PROVIDER_ID:
+                    refreshed = _refresh_antigravity_stored(stored_entry)
+                elif provider == ZAI_CODING_PROVIDER_ID:
+                    refreshed = _refresh_zai_stored(stored_entry)
+                elif provider in {KIMI_GLOBAL_PROVIDER_ID, KIMI_CN_PROVIDER_ID}:
+                    refreshed = _refresh_kimi_stored(provider, stored_entry)
                 else:
                     raise ValueError(f"unsupported OAuth provider: {provider}")
                 return refreshed
@@ -499,6 +657,21 @@ def resolve_oauth_credential(
             "source": None,
             "error": stored_error or external.error,
         }
+    if provider in OAUTH_PROVIDERS:
+        env_token, env_source = _env_oauth_token(provider)
+        if env_token:
+            return {
+                "access_token": env_token,
+                "account_id": None,
+                "source": env_source,
+                "error": None,
+            }
+        return {
+            "access_token": None,
+            "account_id": None,
+            "source": None,
+            "error": stored_error or "OAuth credential is not configured",
+        }
     return {"access_token": None, "account_id": None, "source": None, "error": "unsupported OAuth provider"}
 
 
@@ -506,14 +679,12 @@ def resolve_setting_value(setting_id: str | None) -> tuple[str | None, str | Non
     """Internal resolver used by Service; returns ``(value, source)``."""
     if setting_id is None:
         return None, None
-    if setting_id == CODEX_AUTH_SETTING_ID:
-        result = resolve_oauth_credential(CODEX_PROVIDER_ID)
-        return result["access_token"], result["source"]
     if setting_id == CODEX_ACCOUNT_SETTING_ID:
         result = resolve_oauth_credential(CODEX_PROVIDER_ID)
         return result["account_id"], result["source"]
-    if setting_id == XAI_AUTH_SETTING_ID:
-        result = resolve_oauth_credential(XAI_PROVIDER_ID)
+    provider = OAUTH_SETTING_TO_PROVIDER.get(setting_id)
+    if provider is not None:
+        result = resolve_oauth_credential(provider)
         return result["access_token"], result["source"]
     return resolve_api_key(setting_id)
 
@@ -1082,7 +1253,9 @@ def login_start(provider: str, method: str | None = None) -> dict[str, Any]:
     if provider not in OAUTH_PROVIDERS:
         raise ValueError(f"Provider '{provider}' does not support interactive login")
     methods = list(OAUTH_PROVIDERS[provider]["login_methods"])
-    chosen = method or ("device_code" if "device_code" in methods else methods[0])
+    chosen = method or (
+        "device_code" if "device_code" in methods else "browser" if "browser" in methods else methods[0]
+    )
     if chosen not in methods:
         raise ValueError(f"Provider '{provider}' supports login methods: {', '.join(methods)}")
     if provider == XAI_PROVIDER_ID:
@@ -1091,8 +1264,28 @@ def login_start(provider: str, method: str | None = None) -> dict[str, Any]:
         session = _start_xai_device()
     elif provider == CODEX_PROVIDER_ID:
         session = _start_codex_device() if chosen == "device_code" else _start_codex_browser()
+    elif provider == ANTIGRAVITY_PROVIDER_ID:
+        from llmkit.oauth_flows import start_antigravity_login
+
+        if chosen != "browser":
+            raise ValueError("Antigravity CLI login uses browser/manual-code input")
+        session = start_antigravity_login()
+    elif provider == ZAI_CODING_PROVIDER_ID:
+        from llmkit.oauth_flows import start_zai_browser
+
+        if chosen != "browser":
+            raise ValueError("Z.ai sign-in uses browser/manual-code input")
+        session = start_zai_browser()
+    elif provider in {KIMI_GLOBAL_PROVIDER_ID, KIMI_CN_PROVIDER_ID}:
+        from llmkit.oauth_flows import start_kimi_device
+
+        if chosen != "device_code":
+            raise ValueError("Kimi Code login uses device_code")
+        session = start_kimi_device(global_deployment=provider == KIMI_GLOBAL_PROVIDER_ID)
     else:  # pragma: no cover - guarded by OAUTH_PROVIDERS
         raise ValueError(f"Unsupported login provider: {provider}")
+    session["provider"] = provider
+    session.setdefault("method", chosen)
     session["session_id"] = f"auth_{secrets.token_hex(12)}"
     session["created_at"] = datetime.now(UTC).isoformat()
     with _SESSION_LOCK:
@@ -1114,21 +1307,45 @@ def login_submit(session_id: str, input_text: str) -> dict[str, Any]:
             session["status"] = "expired"
             session["error"] = "Login session expired"
             return _session_public(session)
-        code, state = _parse_codex_manual_input(input_text)
-        if state is not None and state != session.get("state"):
-            session["status"] = "failed"
-            session["error"] = "OAuth state mismatch; restart login"
-            return _session_public(session)
-        if not code:
-            raise ValueError("Missing authorization code")
+        provider = session["provider"]
         try:
-            status = _complete_codex_code(code, session["code_verifier"], session["redirect_uri"])
+            if provider == CODEX_PROVIDER_ID:
+                code, state = _parse_codex_manual_input(input_text)
+                if state is not None and state != session.get("state"):
+                    session["status"] = "failed"
+                    session["error"] = "OAuth state mismatch; restart login"
+                    return _session_public(session)
+                if not code:
+                    raise ValueError("Missing authorization code")
+                status = _complete_codex_code(code, session["code_verifier"], session["redirect_uri"])
+            elif provider == ZAI_CODING_PROVIDER_ID:
+                from llmkit.oauth_flows import submit_zai_code
+
+                entry = submit_zai_code(session, input_text)
+                _store_oauth_entry(ZAI_CODING_PROVIDER_ID, entry)
+                status = oauth_status(ZAI_CODING_PROVIDER_ID)
+            elif provider == ANTIGRAVITY_PROVIDER_ID:
+                from llmkit.oauth_flows import submit_antigravity_login
+
+                entry = submit_antigravity_login(session, input_text)
+                _store_oauth_entry(ANTIGRAVITY_PROVIDER_ID, entry)
+                session.pop("process", None)
+                session.pop("temp_dir", None)
+                status = oauth_status(ANTIGRAVITY_PROVIDER_ID)
+            else:
+                raise ValueError(f"Provider '{provider}' does not accept manual authorization input")
             session["status"] = "complete"
             session["auth_status"] = status
             session.pop("error", None)
         except Exception as exc:
             session["status"] = "failed"
             session["error"] = str(exc)
+            if provider == ANTIGRAVITY_PROVIDER_ID:
+                from llmkit.oauth_flows import cleanup_login_session
+
+                cleanup_login_session(session)
+                session.pop("process", None)
+                session.pop("temp_dir", None)
         return _session_public(session)
 
 
@@ -1150,14 +1367,28 @@ def login_poll(session_id: str) -> dict[str, Any]:
         if now < float(session.get("next_poll_at", 0)):
             return _session_public(session)
         try:
-            if session["provider"] == XAI_PROVIDER_ID:
+            provider = session["provider"]
+            if provider == XAI_PROVIDER_ID:
                 _poll_xai(session)
-            else:
+            elif provider == CODEX_PROVIDER_ID:
                 _poll_codex_device(session)
+            elif provider in {KIMI_GLOBAL_PROVIDER_ID, KIMI_CN_PROVIDER_ID}:
+                from llmkit.oauth_flows import poll_kimi_device
+
+                status, entry, error = poll_kimi_device(session)
+                if status == "complete" and entry is not None:
+                    _store_oauth_entry(provider, entry)
+                    session["status"] = "complete"
+                    session["auth_status"] = oauth_status(provider)
+                    session.pop("error", None)
+                elif status == "pending":
+                    session["status"] = "pending"
+                else:
+                    session["status"] = status
+                    session["error"] = error or "Kimi login failed"
+            else:
+                raise ValueError(f"Unsupported device-code provider: {provider}")
         except Exception as exc:
-            # Transport errors are transient; preserve the session so the caller
-            # can retry or cancel explicitly. OAuth terminal errors are returned
-            # through the status/error fields above.
             session["status"] = "failed"
             session["error"] = str(exc)
             return _session_public(session)
@@ -1172,6 +1403,10 @@ def login_cancel(session_id: str) -> dict[str, Any]:
         session = _LOGIN_SESSIONS.pop(session_id, None)
         if session is None:
             raise ValueError("Unknown or expired login session")
+        if session["provider"] == ANTIGRAVITY_PROVIDER_ID:
+            from llmkit.oauth_flows import cleanup_login_session
+
+            cleanup_login_session(session)
         session["status"] = "cancelled"
         return _session_public(session)
 
@@ -1210,13 +1445,11 @@ def logout(provider: str | None = None, *, setting_id: str | None = None) -> dic
                 for ref in endpoint.auth_secret_refs or ():
                     ids.add(ref.id)
             for key in sorted(ids):
-                if key in {CODEX_AUTH_SETTING_ID, XAI_AUTH_SETTING_ID}:
-                    if key == CODEX_AUTH_SETTING_ID and CODEX_PROVIDER_ID in store["oauth"]:
-                        store["oauth"].pop(CODEX_PROVIDER_ID, None)
-                        removed_oauth.append(CODEX_PROVIDER_ID)
-                    if key == XAI_AUTH_SETTING_ID and XAI_PROVIDER_ID in store["oauth"]:
-                        store["oauth"].pop(XAI_PROVIDER_ID, None)
-                        removed_oauth.append(XAI_PROVIDER_ID)
+                oauth_provider = OAUTH_SETTING_TO_PROVIDER.get(key)
+                if oauth_provider is not None:
+                    if oauth_provider in store["oauth"]:
+                        store["oauth"].pop(oauth_provider, None)
+                        removed_oauth.append(oauth_provider)
                     continue
                 if key in store["api_keys"]:
                     store["api_keys"].pop(key, None)

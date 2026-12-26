@@ -160,6 +160,8 @@ class LLMKit:
             ("anthropic", "anthropic_transport"),
             ("gemini", "gemini_transport"),
             ("codex", "codex_transport"),
+            ("xai", "xai_transport"),
+            ("antigravity", "antigravity_transport"),
         ):
             if family in overrides:
                 kwargs[service_kwarg] = overrides[family]

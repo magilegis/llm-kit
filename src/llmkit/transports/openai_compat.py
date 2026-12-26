@@ -145,10 +145,13 @@ class OpenAICompatTransport:
         *,
         api_key: str,
         static_models: tuple[EndpointModel, ...] = (),
+        runtime_headers: dict[str, str] | None = None,
         timeout: float = DEFAULT_TIMEOUT,
     ) -> tuple[EndpointModel, ...]:
         """Fetch provider-visible models and preserve registry metadata when possible."""
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        if runtime_headers:
+            headers.update(runtime_headers)
         data = _rt._request_json(
             "GET",
             f"{endpoint.base_url.rstrip('/')}/models",

@@ -66,6 +66,8 @@ def wire_format_for_protocol(protocol: str) -> str:
         return "openai_responses"
     if protocol == "xai-responses":
         return "xai_responses"
+    if protocol == "antigravity-acp":
+        return "antigravity_acp"
     return "custom"
 
 
@@ -76,6 +78,8 @@ def dialect_id_for_endpoint(endpoint: ProviderEndpoint) -> str:
         return "gemini_decisions"
     if endpoint.protocol == "xai-responses":
         return "xai_oauth_responses"
+    if endpoint.protocol == "antigravity-acp":
+        return "antigravity_cli_acp"
     if wire_format == "openai_compatible":
         return f"{provider_key}_openai_compat"
     if wire_format == "anthropic_compatible":

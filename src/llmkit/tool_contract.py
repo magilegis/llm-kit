@@ -25,6 +25,7 @@ TRANSPORTS = {
     "gemini-direct-rest": TransportBinding("gemini_transport", "gemini"),
     "codex-responses": TransportBinding("codex_transport", "responses"),
     "xai-responses": TransportBinding("xai_transport", "responses"),
+    "antigravity-acp": TransportBinding("antigravity_transport", "antigravity"),
 }
 
 

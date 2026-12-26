@@ -24,6 +24,11 @@ from llmkit.provider_auth import (
 )
 from llmkit.registry import get_endpoint, get_endpoints, reload_registry
 from llmkit.registry_overrides import upsert_endpoint_override
+from llmkit.verification import (
+    credential_fingerprint,
+    endpoint_config_fingerprint,
+    health_matches_configuration,
+)
 
 AVAILABILITY_VALUES = (
     "verified",
@@ -254,7 +259,28 @@ def _endpoint_availability(
             "source": summary.get("source"),
             "authentication_required": summary["authentication_required"],
         }
-    health_state = contexts["health"].get(endpoint.id)
+    raw_health_state = contexts["health"].get(endpoint.id)
+    health_state = None
+    if raw_health_state is not None:
+        cache = contexts.setdefault("_verification_cache", {})
+        if endpoint.id not in cache:
+            cache[endpoint.id] = (
+                endpoint_config_fingerprint(endpoint),
+                credential_fingerprint(endpoint, passive=True),
+            )
+        endpoint_fp, credential_fp = cache[endpoint.id]
+        model_id = model.id if model is not None else endpoint.default_model
+        current_model = model if model is not None else endpoint.model_by_id(model_id)
+        matched, _mismatch = health_matches_configuration(
+            raw_health_state,
+            endpoint=endpoint,
+            model_id=model_id,
+            model=current_model,
+            endpoint_fingerprint=endpoint_fp,
+            credential_fingerprint_value=credential_fp,
+        )
+        if matched:
+            health_state = raw_health_state
     health_status = str(getattr(health_state, "status", "") or "")
     health_message = str(getattr(health_state, "message", "") or "")
     quota_row = contexts["quota_by_endpoint"].get(endpoint.id)
@@ -828,6 +854,46 @@ def configure_endpoint(service: Any, payload: dict[str, Any]) -> dict[str, Any]:
             "configured_at": _now_iso(),
         }
     }
+    new_model = {
+        "id": model_id,
+        "display_name": model_display,
+        "context_window_tokens": context_window,
+        "max_output_tokens": max_output,
+        "capabilities": capabilities,
+        "pricing": {},
+    }
+    existed = False
+    existing = None
+    try:
+        existing = get_endpoint(safe_id)
+        existed = existing is not None
+    except KeyError:
+        existing = None
+    merged_existing = False
+    model_added = False
+    models_list = [new_model]
+    default_model = model_id
+    if (
+        existing is not None
+        and isinstance(existing.metadata.get("onboarding"), dict)
+        and existing.metadata.get("onboarding", {}).get("kind") == kind
+        and existing.protocol == protocol
+        and existing.base_url.rstrip("/") == base_url
+        and existing.provider_id == provider_id
+    ):
+        merged_existing = True
+        existing_models = [m.to_dict() for m in existing.models]
+        model_added = not any(m.get("id") == model_id for m in existing_models)
+        models_list = [
+            new_model if m.get("id") == model_id else m for m in existing_models
+        ]
+        if model_added:
+            models_list.append(new_model)
+        default_model = (
+            model_id
+            if payload.get("make_default") is True
+            else (existing.default_model if existing.default_model else model_id)
+        )
     endpoint_doc: dict[str, Any] = {
         "id": safe_id,
         "provider_id": provider_id,
@@ -836,28 +902,14 @@ def configure_endpoint(service: Any, payload: dict[str, Any]) -> dict[str, Any]:
         "region": region,
         "base_url": base_url,
         "auth_secret_id": auth_secret_id,
-        "default_model": model_id,
+        "default_model": default_model,
         "capabilities": capabilities,
         "available": True,
         "allow_custom_model": allow_custom_model,
         "supports_model_listing": supports_model_listing,
         "metadata": metadata,
-        "models": [
-            {
-                "id": model_id,
-                "display_name": model_display,
-                "context_window_tokens": context_window,
-                "max_output_tokens": max_output,
-                "capabilities": capabilities,
-                "pricing": {},
-            }
-        ],
+        "models": models_list,
     }
-    existed = False
-    try:
-        existed = get_endpoint(safe_id) is not None
-    except KeyError:
-        existed = False
     path, _document = upsert_endpoint_override(endpoint_doc)
     reload_registry()
     endpoint = get_endpoint(safe_id)
@@ -868,7 +920,9 @@ def configure_endpoint(service: Any, payload: dict[str, Any]) -> dict[str, Any]:
         "ok": True,
         "action": "endpoint_configured",
         "created": not existed,
-        "replaced": existed,
+        "updated": bool(existed and merged_existing),
+        "model_added": bool(model_added),
+        "replaced": bool(existed and not merged_existing),
         "registry_file": str(path),
         "endpoint": _endpoint_public_row(endpoint, service),
     }

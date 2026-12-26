@@ -104,6 +104,12 @@ from llmkit.xai_auth import (
     load_xai_access_token,
     xai_login_instruction,
 )
+from llmkit.verification import (
+    credential_fingerprint,
+    endpoint_config_fingerprint,
+    health_matches_configuration,
+    verification_details,
+)
 from llmkit.xai_billing import XAISubscriptionBalanceProbe
 
 # Cooldown deprioritization (default on, pure evidence): a credential whose most
@@ -2456,11 +2462,37 @@ class Service:
             return str(payload["model"])
         return ""
 
-    def smoke_test(self, endpoint_id: str) -> HealthState:
+    def smoke_test(self, endpoint_id: str, model_id: str | None = None) -> HealthState:
         endpoint = get_endpoint(endpoint_id)
+        tested_model_id = model_id or endpoint.default_model
+        tested_model = endpoint.model_by_id(tested_model_id)
+        endpoint_fp = endpoint_config_fingerprint(endpoint)
+
+        def bound_details() -> dict[str, Any]:
+            return {
+                "verification": verification_details(
+                    endpoint,
+                    tested_model_id,
+                    tested_model,
+                    passive=True,
+                    endpoint_fingerprint=endpoint_fp,
+                )
+            }
+
         if not endpoint.available:
             state = HealthState(
-                status="unavailable", message=endpoint.notes or "Endpoint unavailable"
+                status="unavailable",
+                message=endpoint.notes or "Endpoint unavailable",
+                details=bound_details(),
+            )
+            self.state.set_health(endpoint_id, state)
+            return state
+        if tested_model is None and not endpoint.allow_custom_model:
+            state = HealthState(
+                status="error",
+                message=f"Model '{tested_model_id}' is not registered on endpoint '{endpoint_id}'.",
+                checked_at=utc_now_iso(),
+                details=bound_details(),
             )
             self.state.set_health(endpoint_id, state)
             return state
@@ -2471,6 +2503,7 @@ class Service:
             state = HealthState(
                 status="missing_secret",
                 message=self._missing_credential_message(endpoint),
+                details=bound_details(),
             )
             self.state.set_health(endpoint_id, state)
             return state
@@ -2485,7 +2518,7 @@ class Service:
             payload = self.complete(
                 {
                     "endpoint_id": endpoint_id,
-                    "model": endpoint.default_model,
+                    "model": tested_model_id,
                     **probe,
                     "budget": {"mode": "warn", "max_estimated_cost_usd": 0.01},
                 },
@@ -2505,12 +2538,14 @@ class Service:
                 message="Smoke test passed.",
                 checked_at=utc_now_iso(),
                 latency_ms=latency_ms,
+                details=bound_details(),
             )
         except Exception as exc:  # pragma: no cover - network-specific fallback
             state = HealthState(
                 status="error",
                 message=str(exc),
                 checked_at=utc_now_iso(),
+                details=bound_details(),
             )
         self.state.set_health(endpoint_id, state)
         return state
@@ -2537,7 +2572,18 @@ class Service:
         states = health_states if health_states is not None else self.state.read_health()
         persisted = states.get(endpoint_id)
         if persisted is not None:
-            return persisted
+            matches, mismatch = health_matches_configuration(
+                persisted,
+                endpoint=endpoint,
+                model_id=endpoint.default_model,
+                model=endpoint.model_by_id(endpoint.default_model),
+            )
+            if matches:
+                return persisted
+            return HealthState(
+                status="configured",
+                message=mismatch or "Configuration changed since last verification; verify again.",
+            )
         return HealthState(
             status="configured",
             message="Credential configured. Smoke test has not run yet.",

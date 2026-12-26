@@ -92,6 +92,20 @@ writes SQLite databases, or modifies another application's credential store.
 `auth/logout` removes only llm-kit-owned credentials and reports whether
 external stores were preserved.
 
+An explicit llm-kit stored credential is authoritative. If it is expired,
+invalid, or refresh fails, resolution returns an error instead of silently
+falling back to an external Codex/OMP account or environment token. External
+sources are consulted only when no llm-kit credential is stored for that
+provider.
+
+Smoke-test/verification evidence is bound to the exact endpoint connection
+configuration, model definition and configured credential identity. A healthy
+result verifies only the tested model, and changing the endpoint URL, model,
+or credential invalidates the corresponding evidence. Adding another model to
+an existing local/custom endpoint with the same URL, protocol and provider
+preserves its registered models; use `"make_default": true` on
+`endpoint/configure` to switch the default model.
+
 ### Additional onboarding providers and flows
 
 Provider-specific protocol details for the added providers were rebuilt from

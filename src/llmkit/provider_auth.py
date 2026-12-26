@@ -738,50 +738,66 @@ def resolve_oauth_credential(
         return {"access_token": value, "account_id": None, "source": source, "error": None if value else "API key is not configured"}
     stored_entry = _stored_oauth_entry(provider)
     now = time.time()
-    if _stored_entry_valid(stored_entry, now=now):
-        result = {
-            "access_token": str(stored_entry["access_token"]),
+    if stored_entry is not None:
+        # An explicit llm-kit credential is authoritative. If it is present but
+        # expired, invalid, or fails to refresh, never silently switch to an
+        # external application account or environment token: the user selected
+        # this credential source, and account substitution could send a request
+        # or consume quota under a different identity.
+        if _stored_entry_valid(stored_entry, now=now):
+            result = {
+                "access_token": str(stored_entry["access_token"]),
+                "account_id": stored_entry.get("account_id"),
+                "source": "llm-kit",
+                "error": None,
+            }
+            if stored_entry.get("email"):
+                result["email"] = stored_entry.get("email")
+            return result
+        stored_error = "OAuth access token expired"
+        if (
+            isinstance(stored_entry.get("access_token"), str)
+            and stored_entry.get("access_token")
+            and isinstance(stored_entry.get("refresh_token"), str)
+            and stored_entry.get("refresh_token")
+        ):
+            if refresh:
+                try:
+                    if provider == CODEX_PROVIDER_ID:
+                        refreshed = _refresh_codex_stored(stored_entry)
+                    elif provider == XAI_PROVIDER_ID:
+                        refreshed = _refresh_xai_stored(stored_entry)
+                    elif provider == ANTIGRAVITY_PROVIDER_ID:
+                        refreshed = _refresh_antigravity_stored(stored_entry)
+                    elif provider == ZAI_CODING_PROVIDER_ID:
+                        refreshed = _refresh_zai_stored(stored_entry)
+                    elif provider in {KIMI_GLOBAL_PROVIDER_ID, KIMI_CN_PROVIDER_ID}:
+                        refreshed = _refresh_kimi_stored(provider, stored_entry)
+                    elif provider == ANTHROPIC_PROVIDER_ID:
+                        refreshed = _refresh_anthropic_stored(stored_entry)
+                    elif provider == GOOGLE_AI_ULTRA_PROVIDER_ID:
+                        refreshed = _refresh_google_ai_ultra_stored(stored_entry)
+                    elif provider == GITHUB_COPILOT_PROVIDER_ID:
+                        refreshed = _refresh_github_copilot_stored(stored_entry)
+                    elif provider == CURSOR_PROVIDER_ID:
+                        refreshed = _refresh_cursor_stored(stored_entry)
+                    elif provider == DEVIN_PROVIDER_ID:
+                        refreshed = _refresh_devin_stored(stored_entry)
+                    elif provider == KIRO_PROVIDER_ID:
+                        refreshed = _refresh_kiro_stored(stored_entry)
+                    else:
+                        raise ValueError(f"unsupported OAuth provider: {provider}")
+                    return refreshed
+                except Exception as exc:
+                    stored_error = f"OAuth refresh failed: {exc}"
+        elif not isinstance(stored_entry.get("access_token"), str) or not stored_entry.get("access_token"):
+            stored_error = "OAuth credential entry is invalid"
+        return {
+            "access_token": None,
             "account_id": stored_entry.get("account_id"),
-            "source": "llm-kit",
-            "error": None,
+            "source": None,
+            "error": stored_error,
         }
-        if stored_entry.get("email"):
-            result["email"] = stored_entry.get("email")
-        return result
-    if stored_entry is not None and isinstance(stored_entry.get("access_token"), str):
-        if refresh and isinstance(stored_entry.get("refresh_token"), str) and stored_entry.get("refresh_token"):
-            try:
-                if provider == CODEX_PROVIDER_ID:
-                    refreshed = _refresh_codex_stored(stored_entry)
-                elif provider == XAI_PROVIDER_ID:
-                    refreshed = _refresh_xai_stored(stored_entry)
-                elif provider == ANTIGRAVITY_PROVIDER_ID:
-                    refreshed = _refresh_antigravity_stored(stored_entry)
-                elif provider == ZAI_CODING_PROVIDER_ID:
-                    refreshed = _refresh_zai_stored(stored_entry)
-                elif provider in {KIMI_GLOBAL_PROVIDER_ID, KIMI_CN_PROVIDER_ID}:
-                    refreshed = _refresh_kimi_stored(provider, stored_entry)
-                elif provider == ANTHROPIC_PROVIDER_ID:
-                    refreshed = _refresh_anthropic_stored(stored_entry)
-                elif provider == GOOGLE_AI_ULTRA_PROVIDER_ID:
-                    refreshed = _refresh_google_ai_ultra_stored(stored_entry)
-                elif provider == GITHUB_COPILOT_PROVIDER_ID:
-                    refreshed = _refresh_github_copilot_stored(stored_entry)
-                elif provider == CURSOR_PROVIDER_ID:
-                    refreshed = _refresh_cursor_stored(stored_entry)
-                elif provider == DEVIN_PROVIDER_ID:
-                    refreshed = _refresh_devin_stored(stored_entry)
-                elif provider == KIRO_PROVIDER_ID:
-                    refreshed = _refresh_kiro_stored(stored_entry)
-                else:
-                    raise ValueError(f"unsupported OAuth provider: {provider}")
-                return refreshed
-            except Exception as exc:
-                stored_error = f"OAuth refresh failed: {exc}"
-        else:
-            stored_error = "OAuth access token expired"
-    else:
-        stored_error = None
 
     if provider == CODEX_PROVIDER_ID:
         external = load_codex_access_token(refresh_expired=refresh)
@@ -796,7 +812,7 @@ def resolve_oauth_credential(
             "access_token": None,
             "account_id": external.account_id,
             "source": None,
-            "error": stored_error or external.error,
+            "error": external.error,
         }
     if provider == XAI_PROVIDER_ID:
         external = load_xai_access_token(refresh_expired=refresh)
@@ -811,7 +827,7 @@ def resolve_oauth_credential(
             "access_token": None,
             "account_id": None,
             "source": None,
-            "error": stored_error or external.error,
+            "error": external.error,
         }
     if provider in OAUTH_PROVIDERS:
         env_token, env_source = _env_oauth_token(provider)
@@ -826,23 +842,29 @@ def resolve_oauth_credential(
             "access_token": None,
             "account_id": None,
             "source": None,
-            "error": stored_error or "OAuth credential is not configured",
+            "error": "OAuth credential is not configured",
         }
     return {"access_token": None, "account_id": None, "source": None, "error": "unsupported OAuth provider"}
 
 
-def resolve_setting_value(setting_id: str | None) -> tuple[str | None, str | None]:
-    """Internal resolver used by Service; returns ``(value, source)``."""
+def resolve_setting_value(
+    setting_id: str | None, *, refresh: bool = True
+) -> tuple[str | None, str | None]:
+    """Internal resolver used by Service; returns ``(value, source)``.
+
+    ``refresh=False`` performs a strictly passive resolution (no token refresh
+    or writes) for status/verification checks.
+    """
     if setting_id is None:
         return None, None
     if setting_id == CODEX_ACCOUNT_SETTING_ID:
-        result = resolve_oauth_credential(CODEX_PROVIDER_ID)
+        result = resolve_oauth_credential(CODEX_PROVIDER_ID, refresh=refresh)
         return result["account_id"], result["source"]
     provider = OAUTH_SETTING_TO_PROVIDER.get(setting_id)
     if provider is not None:
         if provider in OAUTH_MIXED_API_KEY_PROVIDERS:
             return resolve_api_key(setting_id)
-        result = resolve_oauth_credential(provider)
+        result = resolve_oauth_credential(provider, refresh=refresh)
         return result["access_token"], result["source"]
     return resolve_api_key(setting_id)
 

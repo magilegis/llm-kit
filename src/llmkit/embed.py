@@ -115,7 +115,9 @@ class LLMKit:
                 by :meth:`close` / context-manager exit only if this instance
                 installed it (an existing pool owned by a running server is left
                 untouched).
-            exchange_log_path: Override for the provider-exchange JSONL log.
+            exchange_log_path: Explicit opt-in to full-content provider-exchange
+                JSONL retention at this path (or set ``LLMKIT_EXCHANGE_LOG=1``).
+                Ordinary usage accounting and diagnostic receipts are always kept.
         """
         self.client_id = client_id
         if service is not None:
@@ -482,6 +484,44 @@ class LLMKit:
     def budgets(self) -> dict[str, Any]:
         """Per-endpoint budget policies and current spend (mirrors GET /api/budgets)."""
         return self._service.budgets()
+
+    # -- provider onboarding / passive authentication -----------------------
+
+    def providers(self) -> dict[str, Any]:
+        """Provider descriptors with auth state and model availability."""
+        return self._service.providers()
+
+    def auth_status(self) -> dict[str, Any]:
+        """Passive credential inspection; never refreshes or writes credentials."""
+        return self._service.auth_status()
+
+    def auth_accounts(self) -> dict[str, Any]:
+        """Configured account/credential slots without secret values."""
+        return self._service.auth_accounts()
+
+    def auth_login_start(self, provider: str, method: str | None = None) -> dict[str, Any]:
+        """Start an OAuth device/browser login session."""
+        return self._service.auth_login_start(provider, method)
+
+    def auth_login_poll(self, session_id: str) -> dict[str, Any]:
+        """Advance one login session when its polling interval has elapsed."""
+        return self._service.auth_login_poll(session_id)
+
+    def auth_login_submit(self, session_id: str, input_text: str) -> dict[str, Any]:
+        """Submit a pasted authorization code/redirect URL for browser login."""
+        return self._service.auth_login_submit(session_id, input_text)
+
+    def auth_login_cancel(self, session_id: str) -> dict[str, Any]:
+        """Cancel an active login session."""
+        return self._service.auth_login_cancel(session_id)
+
+    def auth_logout(self, provider: str | None = None, *, setting_id: str | None = None) -> dict[str, Any]:
+        """Remove llm-kit-owned credentials, preserving external app stores."""
+        return self._service.auth_logout(provider, setting_id=setting_id)
+
+    def endpoint_configure(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Configure a local/custom endpoint or an API-key credential without inference."""
+        return self._service.endpoint_configure(dict(payload))
 
     # -- lifecycle ----------------------------------------------------------
 

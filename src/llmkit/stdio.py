@@ -105,7 +105,8 @@ class _Server:
                 "serverInfo": {"name": "llmkit", "version": __version__},
                 "capabilities": {"dispatch": True, "capacity": True, "tokenize": True,
                                  "models": True, "endpoints": True, "complete": True,
-                                 "execute": True},
+                                 "execute": True, "providers": True, "auth": True,
+                                 "endpoint_configure": True, "usage": True, "quota": True},
                 "handshake": self.kit.handshake(),
             }
         if method == "handshake":
@@ -131,7 +132,59 @@ class _Server:
         if method == "models":
             return self.kit.models(endpoint_id=params.get("endpoint_id"), refresh=bool(params.get("refresh")))
         if method == "catalog":
-            return self.kit.catalog()
+            return self.kit.catalog(
+                refresh_models=bool(params.get("refresh")),
+                run_smoke=bool(params.get("smoke")),
+            )
+        if method == "providers":
+            return self.kit.providers()
+        if method == "auth/status":
+            return self.kit.auth_status()
+        if method == "auth/accounts":
+            return self.kit.auth_accounts()
+        if method == "auth/login/start":
+            provider = params.get("provider")
+            if not isinstance(provider, str) or not provider:
+                raise ValueError("auth/login/start requires provider")
+            method_name = params.get("method")
+            if method_name is not None and not isinstance(method_name, str):
+                raise ValueError("auth/login/start method must be a string")
+            return self.kit.auth_login_start(provider, method_name)
+        if method == "auth/login/poll":
+            session_id = params.get("session_id")
+            if not isinstance(session_id, str) or not session_id:
+                raise ValueError("auth/login/poll requires session_id")
+            return self.kit.auth_login_poll(session_id)
+        if method == "auth/login/submit":
+            session_id = params.get("session_id")
+            input_text = params.get("input")
+            if not isinstance(session_id, str) or not session_id:
+                raise ValueError("auth/login/submit requires session_id")
+            if not isinstance(input_text, str):
+                raise ValueError("auth/login/submit requires input text")
+            return self.kit.auth_login_submit(session_id, input_text)
+        if method == "auth/login/cancel":
+            session_id = params.get("session_id")
+            if not isinstance(session_id, str) or not session_id:
+                raise ValueError("auth/login/cancel requires session_id")
+            return self.kit.auth_login_cancel(session_id)
+        if method == "auth/logout":
+            provider = params.get("provider")
+            if provider is not None and not isinstance(provider, str):
+                raise ValueError("auth/logout provider must be a string")
+            setting_id = params.get("setting_id")
+            if setting_id is not None and not isinstance(setting_id, str):
+                raise ValueError("auth/logout setting_id must be a string")
+            return self.kit.auth_logout(provider, setting_id=setting_id)
+        if method == "usage":
+            return self.kit.usage(client=params.get("client"))
+        if method == "quota":
+            return self.kit.quota()
+        if method == "endpoint/configure":
+            payload = params.get("endpoint", params)
+            if not isinstance(payload, dict):
+                raise ValueError("endpoint/configure requires an object")
+            return self.kit.endpoint_configure(payload)
         if method == "execute":
             request = params.get("request", params)
             if not isinstance(request, dict):

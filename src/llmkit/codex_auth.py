@@ -35,7 +35,11 @@ def load_codex_access_token(
     now: datetime | None = None,
     refresh_expired: bool = True,
 ) -> CodexAuthStatus:
-    """Load the Codex CLI ChatGPT OAuth access token without logging it."""
+    """Load the Codex CLI ChatGPT OAuth access token without logging it.
+
+    With ``refresh_expired=False`` this is a passive read: an expired token is
+    reported as unavailable and no token endpoint or file write is touched.
+    """
     auth_path = path or Path.home() / ".codex" / "auth.json"
     if not auth_path.exists():
         return CodexAuthStatus(
@@ -188,6 +192,11 @@ def _jwt_expiration(token: str) -> datetime | None:
     if not isinstance(exp, (int, float)):
         return None
     return datetime.fromtimestamp(float(exp), UTC)
+
+
+def codex_account_id_from_token(token: str) -> str | None:
+    """Extract the ChatGPT account id from a Codex access token JWT, if present."""
+    return _extract_account_id({}, token)
 
 
 def _extract_account_id(data: dict[str, Any], token: str) -> str | None:

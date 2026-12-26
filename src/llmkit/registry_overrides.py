@@ -38,6 +38,8 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import tempfile
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -56,6 +58,8 @@ __all__ = [
     "endpoint_from_dict",
     "merge_overrides",
     "resolve_override_path",
+    "upsert_endpoint_override",
+    "write_target_path",
 ]
 
 REGISTRY_FILE_ENV = "LLMKIT_REGISTRY_FILE"
@@ -226,3 +230,72 @@ def apply_registry_overrides(base: tuple[ProviderEndpoint, ...]) -> tuple[Provid
         return base
     disable, endpoints = load_override_document(path)
     return merge_overrides(base, disable=disable, endpoints=endpoints)
+
+
+def write_target_path() -> Path:
+    """Path where runtime endpoint configuration should be written."""
+    explicit = os.environ.get(REGISTRY_FILE_ENV)
+    if explicit:
+        return Path(explicit).expanduser()
+    return LLMKIT_DIR / DEFAULT_REGISTRY_FILENAME
+
+
+def upsert_endpoint_override(endpoint: dict[str, Any], *, path: Path | None = None) -> tuple[Path, dict[str, Any]]:
+    """Add or replace one endpoint in the registry override document.
+
+    Existing ``disable`` entries and unrelated endpoint overrides are preserved.
+    The document is validated as an endpoint before writing. Writes are atomic
+    and private (0600) because custom endpoints may name private local services.
+    """
+    # Validate before touching disk so an invalid configure call cannot corrupt
+    # the registry override document.
+    endpoint_from_dict(endpoint)
+    target = path or write_target_path()
+    document: dict[str, Any] = {"disable": [], "endpoints": []}
+    if target.exists():
+        try:
+            raw = json.loads(target.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise RegistryOverrideError(f"registry override file could not be read: {target}: {exc}") from exc
+        if not isinstance(raw, dict):
+            raise RegistryOverrideError("registry override document must be a JSON object")
+        document = raw
+    disable = document.get("disable", [])
+    endpoints = document.get("endpoints", [])
+    if not isinstance(disable, list) or not all(isinstance(x, str) for x in disable):
+        raise RegistryOverrideError("'disable' must be a list of endpoint-id strings")
+    if not isinstance(endpoints, list):
+        raise RegistryOverrideError("'endpoints' must be a list of endpoint objects")
+    endpoint_id = endpoint["id"]
+    updated: list[Any] = []
+    replaced = False
+    for entry in endpoints:
+        if isinstance(entry, dict) and entry.get("id") == endpoint_id:
+            if not replaced:
+                updated.append(endpoint)
+                replaced = True
+            continue
+        updated.append(entry)
+    if not replaced:
+        updated.append(endpoint)
+    document = {**document, "disable": disable, "endpoints": updated}
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with suppress(OSError):
+        os.chmod(target.parent, 0o700)
+    fd, temporary_name = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
+    temporary = Path(temporary_name)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(document, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+        os.chmod(target, 0o600)
+    except Exception:
+        with suppress(OSError):
+            os.close(fd)
+        temporary.unlink(missing_ok=True)
+        raise
+    return target, document

@@ -59,7 +59,27 @@ PROTOCOL_VERSIONS: tuple[int, ...] = (1,)
 # Operations reachable with an identical wire contract across all three surfaces.
 # Derived from what the service actually exposes: ``complete()`` (POST
 # /api/complete) and ``execute()`` (POST /api/execute).
-OPERATIONS: tuple[str, ...] = ("complete", "execute")
+OPERATIONS: tuple[str, ...] = (
+    "complete",
+    "execute",
+    "providers",
+    "auth/status",
+    "auth/accounts",
+    "auth/login/start",
+    "auth/login/poll",
+    "auth/login/submit",
+    "auth/login/cancel",
+    "auth/logout",
+    "endpoint/configure",
+    "usage",
+    "quota",
+    "models",
+    "endpoints",
+    "catalog",
+    "dispatch",
+    "capacity",
+    "tokenize",
+)
 
 # SINGLE SOURCE OF TRUTH for feature discovery. Other code imports this rather
 # than re-deriving flags. Each value is truthful per the module docstring.
@@ -72,6 +92,9 @@ FEATURES: dict[str, bool] = {
     "quota_reporting": True,
     "streaming": True,
     "bearer_auth": True,
+    "provider_onboarding": True,
+    "passive_auth_status": True,
+    "provider_exchange_retention_opt_in": True,
 }
 
 # The authoritative per-endpoint capability source. The handshake references this
@@ -85,7 +108,7 @@ def handshake_document(service_or_api: Any | None = None) -> dict[str, Any]:
     Shape::
 
         {
-          "llmkit_version": "0.3.0",
+          "llmkit_version": "0.3.1",
           "protocol_versions": [1],
           "operations": ["complete", "execute"],
           "features": { "candidate_resolution": true, "output_contract": false, ... },

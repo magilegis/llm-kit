@@ -2785,6 +2785,18 @@ def get_endpoints() -> tuple[ProviderEndpoint, ...]:
 _ENDPOINT_BY_ID: dict[str, ProviderEndpoint] = {endpoint.id: endpoint for endpoint in ENDPOINTS}
 
 
+def reload_registry() -> tuple[ProviderEndpoint, ...]:
+    """Rebuild the in-process registry from built-ins plus the override file.
+
+    Used after guided endpoint configuration writes a new override document so
+    embedded and stdio callers can use the endpoint without restarting.
+    """
+    global ENDPOINTS, _ENDPOINT_BY_ID
+    ENDPOINTS = apply_registry_overrides(_BUILTIN_ENDPOINTS)
+    _ENDPOINT_BY_ID = {endpoint.id: endpoint for endpoint in ENDPOINTS}
+    return ENDPOINTS
+
+
 def get_endpoint(endpoint_id: str) -> ProviderEndpoint:
     """Look up a endpoint by its stable ID."""
     try:

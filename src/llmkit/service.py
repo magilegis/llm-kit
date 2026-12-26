@@ -29,6 +29,18 @@ from llmkit.endpoints import (
     resolve_model_id,
     streaming_mode_for_endpoint,
 )
+from llmkit.onboarding import configure_endpoint, provider_descriptors
+from llmkit.provider_auth import (
+    all_credential_statuses,
+    endpoint_credential_status,
+    login_cancel,
+    login_poll,
+    login_start,
+    login_submit,
+    logout,
+    oauth_status,
+    resolve_setting_value,
+)
 from llmkit.errors import (
     MalformedProviderResponseError,
     RequestValidationError,
@@ -148,6 +160,10 @@ class Service:
         self.codex_transport = codex_transport or CodexResponsesTransport()
         self.xai_transport = xai_transport or XAIResponsesTransport()
         self.exchange_log_path = exchange_log_path or (self.state.root / "provider-exchanges.jsonl")
+        # Full-content provider exchange retention is opt-in. Explicitly passing
+        # ``exchange_log_path=`` or setting LLMKIT_EXCHANGE_LOG=1 opts in; ordinary
+        # usage accounting and diagnostic call receipts remain always available.
+        self.exchange_log_enabled = exchange_log_path is not None or _exchange_log_enabled()
         self._xai_balance_probe = XAISubscriptionBalanceProbe(
             self.state.root / "private" / "xai-subscription-balances.json"
         )
@@ -203,6 +219,7 @@ class Service:
                     for model in self._models_for_endpoint(endpoint.id, refresh=True)
                 ]
             endpoint_dict["health"] = health.to_dict()
+            endpoint_dict["auth"] = endpoint_credential_status(endpoint)
             if endpoint.provider_id == "deepseek":
                 endpoint_dict["balance_health"] = self.balance_health_for_endpoint(
                     endpoint.id, health_states=health_states
@@ -223,7 +240,74 @@ class Service:
                 row["provider_id"] = endpoint.provider_id
                 row["region"] = endpoint.region
                 rows.append(row)
+        if rows:
+            from llmkit.onboarding import model_rows_with_availability
+
+            rows = model_rows_with_availability(self, rows)
         return rows
+
+    def providers(self) -> dict[str, Any]:
+        """Provider onboarding descriptors over the existing endpoint registry."""
+        return provider_descriptors(self)
+
+    def auth_status(self) -> dict[str, Any]:
+        """Passive credential status (no refresh, login, or external writes)."""
+        return all_credential_statuses()
+
+    def auth_accounts(self) -> dict[str, Any]:
+        """List configured account/credential slots without exposing secrets."""
+        accounts: list[dict[str, Any]] = []
+        for provider_id in sorted({"openai-codex", "xai-oauth"}):
+            status = oauth_status(provider_id)
+            if status.get("configured") or status.get("expired") or status.get("source"):
+                accounts.append(
+                    {
+                        "provider_id": provider_id,
+                        "kind": "oauth",
+                        "active": bool(status.get("configured")),
+                        "state": status.get("state"),
+                        "source": status.get("source"),
+                        "account_id": status.get("account_id"),
+                        "expires_at": status.get("expires_at"),
+                    }
+                )
+        statuses = all_credential_statuses()
+        for setting_id, status in sorted(statuses.get("settings", {}).items()):
+            if status.get("kind") != "api_key" or not status.get("configured"):
+                continue
+            accounts.append(
+                {
+                    "provider_id": None,
+                    "kind": "api_key",
+                    "setting_id": setting_id,
+                    "active": True,
+                    "state": status.get("state"),
+                    "source": status.get("source"),
+                }
+            )
+        return {
+            "generated_at": utc_now_iso(),
+            "passive": True,
+            "accounts": accounts,
+        }
+
+    def auth_login_start(self, provider: str, method: str | None = None) -> dict[str, Any]:
+        return login_start(provider, method)
+
+    def auth_login_poll(self, session_id: str) -> dict[str, Any]:
+        return login_poll(session_id)
+
+    def auth_login_submit(self, session_id: str, input_text: str) -> dict[str, Any]:
+        return login_submit(session_id, input_text)
+
+    def auth_login_cancel(self, session_id: str) -> dict[str, Any]:
+        return login_cancel(session_id)
+
+    def auth_logout(self, provider: str | None = None, *, setting_id: str | None = None) -> dict[str, Any]:
+        return logout(provider, setting_id=setting_id)
+
+    def endpoint_configure(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return configure_endpoint(self, payload)
 
     def pricing(
         self,
@@ -2248,8 +2332,20 @@ class Service:
         normalized_response: NormalizedResponse | None,
         normalized_error: BaseException | None,
     ) -> dict[str, str]:
+        """Return stable provider refs and optionally retain the full exchange.
+
+        Full-content ``provider-exchanges.jsonl`` retention is **opt-in** via the
+        Service ``exchange_log_path`` argument or ``LLMKIT_EXCHANGE_LOG=1``.
+        With the default configuration this returns the same diagnostic refs
+        used by receipts without writing request, response, or error content.
+        """
         request_ref = f"provider_req_{trace.llmkit_request_id}"
         response_ref = f"provider_resp_{trace.llmkit_request_id}"
+        if not self.exchange_log_enabled:
+            return {
+                "provider_request_ref": request_ref,
+                "provider_response_ref": response_ref,
+            }
         record = {
             "timestamp": utc_now_iso(),
             "provider_request_ref": request_ref,
@@ -2312,6 +2408,10 @@ class Service:
                         pass
                 with self.exchange_log_path.open("a", encoding="utf-8") as handle:
                     handle.write(line)
+                try:
+                    os.chmod(self.exchange_log_path, 0o600)
+                except OSError:
+                    pass
                 self._exchange_log_size += data_len
         except Exception:
             pass
@@ -2419,9 +2519,8 @@ class Service:
                 status="unavailable", message=endpoint.notes or "Endpoint unavailable"
             )
 
-        auth_secret = endpoint.auth_secret_id
-        api_key = self._resolve_setting(auth_secret) if auth_secret else None
-        if endpoint.auth_secret_id and not api_key:
+        auth_status = endpoint_credential_status(endpoint)
+        if auth_status.get("authentication_required"):
             return HealthState(
                 status="missing_secret",
                 message=self._missing_credential_message(endpoint),
@@ -2452,9 +2551,7 @@ class Service:
         persisted = states.get(f"{endpoint_id}:balance")
         if persisted is not None:
             return persisted
-        auth_secret = endpoint.auth_secret_id
-        api_key = self._resolve_setting(auth_secret) if auth_secret else None
-        if endpoint.auth_secret_id and not api_key:
+        if endpoint_credential_status(endpoint).get("authentication_required"):
             return HealthState(
                 status="missing_secret",
                 message=self._missing_credential_message(endpoint),
@@ -2649,12 +2746,12 @@ class Service:
         if endpoint.auth_secret_id == CODEX_AUTH_SETTING_ID:
             return (
                 f"Missing credential for endpoint '{endpoint.id}'. "
-                f"{codex_login_instruction(load_codex_access_token())}"
+                "Run `codex login` or sign in through llm-kit provider authentication."
             )
         if endpoint.auth_secret_id == XAI_AUTH_SETTING_ID:
             return (
                 f"Missing credential for endpoint '{endpoint.id}'. "
-                f"{xai_login_instruction(load_xai_access_token())}"
+                "Sign in through llm-kit provider authentication."
             )
         candidates = self._endpoint_credential_env_candidates(endpoint)
         if candidates:
@@ -2695,21 +2792,8 @@ class Service:
         return replace(response, raw_response=raw_response)
 
     def _resolve_setting(self, setting_id: str | None) -> str | None:
-        if setting_id is None:
-            return None
-        if setting_id == CODEX_AUTH_SETTING_ID:
-            return load_codex_access_token().token
-        if setting_id == CODEX_ACCOUNT_SETTING_ID:
-            return load_codex_access_token().account_id
-        if setting_id == XAI_AUTH_SETTING_ID:
-            return load_xai_access_token().token
-        import os
-
-        for env_name in list_setting_env_candidates(setting_id):
-            value = os.environ.get(env_name)
-            if value:
-                return value
-        return None
+        value, _source = resolve_setting_value(setting_id)
+        return value
 
     def _runtime_headers(self, endpoint_id: str) -> dict[str, str]:
         endpoint = get_endpoint(endpoint_id)
@@ -3225,6 +3309,12 @@ def _apply_attempts(envelope: dict[str, Any], attempts: list[dict[str, Any]] | N
         return
     envelope["attempts"] = list(attempts)
     envelope["attempts_count"] = len(attempts)
+
+
+def _exchange_log_enabled() -> bool:
+    """Whether full-content provider-exchange retention is explicitly enabled."""
+    raw = os.environ.get("LLMKIT_EXCHANGE_LOG", "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
 
 
 def _exchange_log_max_bytes() -> int:

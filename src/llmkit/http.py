@@ -728,6 +728,12 @@ class API:
                 return self._json_response(HTTPStatus.OK, self.service.budgets())
             if method == "GET" and path == "/api/quota":
                 return self._json_response(HTTPStatus.OK, self.service.quota())
+            if method == "GET" and path == "/api/providers":
+                return self._json_response(HTTPStatus.OK, self.service.providers())
+            if method == "GET" and path == "/api/auth/status":
+                return self._json_response(HTTPStatus.OK, self.service.auth_status())
+            if method == "GET" and path == "/api/auth/accounts":
+                return self._json_response(HTTPStatus.OK, self.service.auth_accounts())
             if method == "GET" and path == "/api/balance":
                 endpoint_id = _first(query.get("endpoint_id")) or "deepseek-intl-openai"
                 return self._json_response(
@@ -737,6 +743,56 @@ class API:
                         "endpoint_id": endpoint_id,
                         "balance_health": self.service.check_balance(endpoint_id).to_dict(),
                     },
+                )
+            if method == "POST" and path == "/api/auth/login/start":
+                params = _json_object_body(body, path)
+                provider = params.get("provider")
+                if not isinstance(provider, str) or not provider:
+                    raise ValueError("provider is required")
+                method_name = params.get("method")
+                if method_name is not None and not isinstance(method_name, str):
+                    raise ValueError("method must be a string")
+                return self._json_response(
+                    HTTPStatus.OK, self.service.auth_login_start(provider, method_name)
+                )
+            if method == "POST" and path == "/api/auth/login/poll":
+                params = _json_object_body(body, path)
+                session_id = params.get("session_id")
+                if not isinstance(session_id, str) or not session_id:
+                    raise ValueError("session_id is required")
+                return self._json_response(HTTPStatus.OK, self.service.auth_login_poll(session_id))
+            if method == "POST" and path == "/api/auth/login/submit":
+                params = _json_object_body(body, path)
+                session_id = params.get("session_id")
+                input_text = params.get("input")
+                if not isinstance(session_id, str) or not session_id:
+                    raise ValueError("session_id is required")
+                if not isinstance(input_text, str):
+                    raise ValueError("input is required")
+                return self._json_response(
+                    HTTPStatus.OK, self.service.auth_login_submit(session_id, input_text)
+                )
+            if method == "POST" and path == "/api/auth/login/cancel":
+                params = _json_object_body(body, path)
+                session_id = params.get("session_id")
+                if not isinstance(session_id, str) or not session_id:
+                    raise ValueError("session_id is required")
+                return self._json_response(HTTPStatus.OK, self.service.auth_login_cancel(session_id))
+            if method == "POST" and path == "/api/auth/logout":
+                params = _json_object_body(body, path)
+                provider = params.get("provider")
+                setting_id = params.get("setting_id")
+                if provider is not None and not isinstance(provider, str):
+                    raise ValueError("provider must be a string")
+                if setting_id is not None and not isinstance(setting_id, str):
+                    raise ValueError("setting_id must be a string")
+                return self._json_response(
+                    HTTPStatus.OK, self.service.auth_logout(provider, setting_id=setting_id)
+                )
+            if method == "POST" and path == "/api/endpoint/configure":
+                params = _json_object_body(body, path)
+                return self._json_response(
+                    HTTPStatus.OK, self.service.endpoint_configure(params)
                 )
             if method == "POST" and path == "/api/complete":
                 if body is None:
@@ -1884,6 +1940,15 @@ def _first(values: list[str] | None) -> str | None:
     if not values:
         return None
     return values[0]
+
+
+def _json_object_body(body: bytes | None, path: str) -> dict[str, Any]:
+    if body is None:
+        raise ValueError(f"POST {path} requires a JSON request body.")
+    payload = json.loads(body.decode("utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("Request body must be a JSON object.")
+    return payload
 
 
 def _is_true(values: list[str] | None) -> bool:

@@ -145,7 +145,6 @@ class StateStore:
         os.replace(tmp_path, path)
 
     def read_health(self) -> dict[str, HealthState]:
-        self.ensure_dirs()
         if not self.health_path.exists():
             return {}
         try:
@@ -188,7 +187,6 @@ class StateStore:
 
     def _read_usage_raw(self) -> list[dict[str, Any]]:
         """Return the raw journal records (including phase/call_id) in file order."""
-        self.ensure_dirs()
         if not self.usage_log_path.exists():
             return []
         raw: list[dict[str, Any]] = []
@@ -693,7 +691,6 @@ class StateStore:
         return int(value) if isinstance(value, int) and not isinstance(value, bool) else None
 
     def read_budget_overrides(self) -> dict[str, BudgetPolicy]:
-        self.ensure_dirs()
         if not self.budgets_path.exists():
             return {}
         try:

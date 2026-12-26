@@ -33,17 +33,25 @@ the same environment variables as the server:
 | `state_dir=` | the state directory (`$HOME/.llmkit`) |
 | `registry_file=` | `LLMKIT_REGISTRY_FILE` (endpoint-catalog override) |
 | `client_id=` | the `X-LLMKIT-Client` header / `caller.client_id` |
-| `exchange_log_path=` | the provider-exchange JSONL log location |
+| `exchange_log_path=` | explicit opt-in path for full-content provider-exchange JSONL retention |
 
 Provider credentials (the env vars above), budgets, quotas, and the
 concurrency/timeout/pooled-client variables all work the same way — they are
 read from the environment and the state directory, not from HTTP.
 
-> **Registry-file caveat.** The endpoint registry is resolved **once per process
-> at import time**. Passing `registry_file=` sets `LLMKIT_REGISTRY_FILE` (useful
-> for a subprocess that re-reads it), but to actually load a custom catalog in
-> the current process, set `LLMKIT_REGISTRY_FILE` in the environment **before**
-> `llmkit` is first imported.
+> **Provider-exchange retention is opt-in.** By default llm-kit does not write
+> `provider-exchanges.jsonl`; completions still produce the ordinary usage
+> journal and diagnostic receipt references. To retain full normalized provider
+> exchanges, pass `exchange_log_path=` explicitly or set
+> `LLMKIT_EXCHANGE_LOG=1`. The log is rotated by
+> `LLMKIT_EXCHANGE_LOG_MAX_MB` and written with mode `0600`.
+
+> **Registry-file caveat.** The endpoint registry is loaded at process start.
+> Passing `registry_file=` sets `LLMKIT_REGISTRY_FILE`; to load a custom catalog
+> at startup, set that variable before `llmkit` is first imported.
+> `endpoint/configure` writes local/custom endpoints to the same override
+> document and reloads the in-process registry, so newly configured endpoints are
+> usable without restarting the helper.
 
 Pooled HTTP clients: `LLMKit()` installs a process-wide pooled-client holder
 (connection reuse, like the server) unless one is already installed, and its
@@ -53,14 +61,17 @@ single `LLMKit` instance is thread-safe and may be shared across threads.
 ## Provider credentials
 
 Each provider endpoint names an **auth secret id** (e.g. `deepseek_api_key`).
-llm-kit resolves it from environment variables by convention. Common ones:
+llm-kit resolves it from environment variables by convention, then from its
+private credentials file `~/.llmkit/credentials.json` (mode `0600`, directory
+`0700`; override the path with `LLMKIT_CREDENTIALS_FILE`). Common environment
+variables:
 
 | Provider | Environment variable(s) |
 | -------- | ----------------------- |
 | DeepSeek | `DEEPSEEK_API_KEY` |
 | Moonshot / Kimi | `MOONSHOT_API_KEY` (or `MOONSHOT_API_KEY_INTL`) |
 | Gemini | `GOOGLE_API_KEY` or `GEMINI_API_KEY` |
-| GLM / Z.AI | `ZAI_API_KEY` / `GLM_API_KEY` |
+| GLM / Z.AI | `ZAI_API_KEY` / `ZAI_CODING_API_KEY` / `GLM_API_KEY` |
 | Groq | `GROQ_API_KEY` |
 | Cerebras | `CEREBRAS_API_KEY` |
 | DashScope / Qwen | `DASHSCOPE_API_KEY` |
@@ -68,11 +79,57 @@ llm-kit resolves it from environment variables by convention. Common ones:
 | OpenRouter | `OPENROUTER_API_KEY` |
 
 The exact secret ids and the env-var candidates for every configured endpoint
-are discoverable at runtime from `GET /api/catalog`. Only endpoints whose
-credential is present in the environment are usable.
+are discoverable at runtime from `providers`, `models`, and `auth/status` (or
+their HTTP equivalents). Secret values are never returned by those calls.
+
+`~/.llmkit/credentials.json` is managed by llm-kit's guided setup and
+`endpoint/configure` / `auth/login/*` methods. It stores API keys entered
+through `endpoint/configure` and OAuth credentials created by llm-kit's own
+login flows. Existing external Codex CLI (`~/.codex/auth.json`) and Oh My Pi
+(`~/.omp/agent/agent.db`) credentials are read as external sources when
+present, but passive inspection never refreshes tokens, takes lock files,
+writes SQLite databases, or modifies another application's credential store.
+`auth/logout` removes only llm-kit-owned credentials and reports whether
+external stores were preserved.
 
 Multiple keys can be supplied for one provider (tiered rotation); consult the
 endpoint's `auth_secret_refs` in the catalog for the additional ids it accepts.
+
+### Provider onboarding and authentication methods
+
+The same operations are available over stdio JSON-RPC, HTTP, and `LLMKit`:
+
+| Method | Purpose |
+| ------ | ------- |
+| `providers` | Provider descriptors derived from the endpoint registry, with auth state, login methods, and availability counts. |
+| `models` | Catalogue rows plus `availability` (`verified`, `usable`, `authentication_required`, `quota_exhausted`, `unavailable`, `error`), `catalogued`, `credential_status`, `verified`, `reachable`, and reason fields. |
+| `auth/status` | **Passive** credential inspection. No refresh, login start, lock-file creation, state write, or external-store mutation. |
+| `auth/accounts` | Configured account/credential slots without secret values. |
+| `auth/login/start` | Start an OpenAI Codex (`device_code` or `browser` PKCE) or xAI Grok (`device_code`) login. Returns user code/URL, never the device code or verifier. |
+| `auth/login/poll` | Advance a device-code login session when the provider polling interval has elapsed. |
+| `auth/login/submit` | Submit a pasted redirect URL/code for a browser PKCE login session. |
+| `auth/login/cancel` | Cancel and forget an active login session. |
+| `auth/logout` | Remove llm-kit-owned OAuth/API-key credentials; environment variables and external app stores are preserved. |
+| `endpoint/configure` | Store an API key for an endpoint/provider/setting, or add/replace a local llama.cpp/Ollama/LM Studio or custom OpenAI/Anthropic-compatible endpoint in `registry.json` and reload it. |
+| `usage` / `quota` | Usage summary and per-endpoint/credential quota windows. |
+
+A local endpoint configuration example:
+
+```json
+{
+  "kind": "local",
+  "local_kind": "ollama",
+  "endpoint_id": "local-ollama",
+  "display_name": "Local Qwen",
+  "base_url": "http://127.0.0.1:11434/v1",
+  "model_id": "qwen:32b:local",
+  "context_window_tokens": 32768
+}
+```
+
+Model ids may contain colons; MagicELISP stores structured
+`{endpoint_id, model_id}` bindings internally while showing `model:endpoint`
+to users.
 
 ## Environment variables
 
@@ -151,7 +208,9 @@ allow-list fails closed. Sources are unioned; later entries win on token clash.
 | `LLMKIT_PROVIDER_REQUEST_LOG` | `""` (off) | Enable the provider-request log when truthy. |
 | `LLMKIT_PROVIDER_REQUEST_LOG_BODY` | `""` (off) | Also log request/response bodies (verbose). |
 | `LLMKIT_PROVIDER_REQUEST_LOG_PATH` | `~/.llmkit/logs/provider-requests.jsonl` | Provider-request log location. |
-| `LLMKIT_EXCHANGE_LOG_MAX_MB` | `256` | Rotate the provider-exchange log at this size. |
+| `LLMKIT_EXCHANGE_LOG` | off | Set to `1`/`true`/`yes`/`on` to opt in to full-content `provider-exchanges.jsonl` retention. |
+| `LLMKIT_EXCHANGE_LOG_MAX_MB` | `256` | Rotate the opt-in provider-exchange log at this size. |
+| `LLMKIT_CREDENTIALS_FILE` | `~/.llmkit/credentials.json` | Override llm-kit's private credential store path. |
 
 ## `registry.json` — override the endpoint catalog
 

@@ -16,7 +16,7 @@ from typing import Any
 from llmkit._tokens import count_tokens
 from llmkit.capabilities import direct_capabilities
 from llmkit.receipt import build_execute_receipt
-from llmkit.registry import get_endpoint
+from llmkit.registry import get_endpoint, get_endpoints
 from llmkit.resolver import (
     CandidateRef,
     apply_provider_defaults,
@@ -183,6 +183,9 @@ def capacity_magic(service: Any, tier: str, *, tiers: Any = None, environment: A
     config = _layered_tiers(service, request)
     candidates, walk, resolved_sources = _resolve_tier(config, tier, config["tier_fallthrough"])
     rows: list[dict[str, Any]] = []
+    from llmkit.onboarding import _endpoint_availability, _model_availability_context
+
+    availability_contexts = _model_availability_context(service)
     for rank, ref in enumerate(candidates):
         endpoint = _safe_endpoint(ref.endpoint_id)
         model = endpoint.model_by_id(ref.model_id) if endpoint is not None else None
@@ -192,6 +195,7 @@ def capacity_magic(service: Any, tier: str, *, tiers: Any = None, environment: A
             continue
         facts = _binding_facts(endpoint, model)
         limits = model_context(model)
+        availability = _endpoint_availability(endpoint, availability_contexts, model=model)
         rows.append({
             "rank": rank,
             "endpoint_id": ref.endpoint_id,
@@ -203,6 +207,7 @@ def capacity_magic(service: Any, tier: str, *, tiers: Any = None, environment: A
             "max_output_tokens": limits["max_output_tokens"],
             "capabilities": direct_capabilities(endpoint, model),
             "selector_facts": facts,
+            **availability,
         })
     return {"schema": CAPACITY_SCHEMA, "tier": tier, "tier_walk": walk,
             "tier_sources": config["sources"], "candidates": rows}
@@ -423,23 +428,53 @@ def _candidate_from_entry(entry: Any, where: str) -> CandidateRef:
         elif isinstance(endpoint_id, str) and isinstance(model_id, str) and endpoint_id and model_id:
             return CandidateRef(endpoint_id, model_id)
     if isinstance(entry, str) and ":" in entry:
-        left, right = entry.split(":", 1)
-        if not left or not right:
-            raise MagicDispatchError("invalid_environment", f"{where} must contain two non-empty identifiers")
-        try:
-            get_endpoint(left)
-            return CandidateRef(left, right)
-        except KeyError:
-            pass
-        try:
-            get_endpoint(right)
-            return CandidateRef(right, left)
-        except KeyError:
-            return CandidateRef(right, left) if False else CandidateRef(left, right)
+        return _candidate_from_binding_text(entry, where)
     raise MagicDispatchError(
         "invalid_environment",
-        f"{where} must name endpoint_id/model_id explicitly or endpoint_id:model_id",
+        f"{where} must use structured endpoint_id/model_id or model:endpoint text",
     )
+
+
+def _candidate_from_binding_text(entry: str, where: str) -> CandidateRef:
+    """Resolve ``model:endpoint`` without treating colons inside model ids as separators.
+
+    Registered endpoint ids provide the unambiguous boundary. This preserves
+    user-facing ``model:endpoint`` text while supporting local model ids such as
+    ``qwen:32b:local`` when endpoint ``local`` exists. Structured bindings remain
+    the preferred internal representation.
+    """
+    value = entry.strip()
+    if ":" not in value:
+        raise MagicDispatchError(
+            "invalid_environment",
+            f"{where} must name endpoint_id/model_id explicitly or model_id:endpoint_id",
+        )
+    endpoint_ids = sorted((endpoint.id for endpoint in get_endpoints()), key=len, reverse=True)
+    for endpoint_id in endpoint_ids:
+        suffix = f":{endpoint_id}"
+        if value.endswith(suffix) and len(value) > len(suffix):
+            return CandidateRef(endpoint_id, value[: -len(suffix)])
+    for endpoint_id in endpoint_ids:
+        prefix = f"{endpoint_id}:"
+        if value.startswith(prefix) and len(value) > len(prefix):
+            return CandidateRef(endpoint_id, value[len(prefix) :])
+    left, right = value.split(":", 1)
+    if not left or not right:
+        raise MagicDispatchError(
+            "invalid_environment", f"{where} must contain two non-empty identifiers"
+        )
+    try:
+        get_endpoint(left)
+        return CandidateRef(left, right)
+    except KeyError:
+        pass
+    try:
+        get_endpoint(right)
+        return CandidateRef(right, left)
+    except KeyError:
+        # Keep the legacy endpoint:model interpretation for unresolvable text;
+        # it will be reported as an unresolved candidate with its original form.
+        return CandidateRef(left, right)
 
 
 def _binding_facts(endpoint: Any, model: Any) -> dict[str, Any]:

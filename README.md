@@ -28,6 +28,12 @@ It has three surfaces over the same core:
   that support them, and cache hits/writes are tracked in usage.
 - **Credential rotation.** Multiple keys per provider with tiered priority and
   passive rate-limit learning.
+- **Provider onboarding.** Guided local/custom endpoints, API-key storage,
+  Codex/xAI subscription login flows, account status and quota inspection over
+  the same service/stdio/HTTP surfaces.
+- **Honest availability.** Catalogue membership is separate from credential,
+  reachability, verification and quota availability (`verified`, `usable`,
+  `authentication_required`, `quota_exhausted`, `unavailable`, `error`).
 - **Minimal footprint.** The only hard runtime dependency is
   [`httpx`](https://www.python-httpx.org/). Token estimation via `tiktoken` is
   an optional extra.
@@ -38,19 +44,19 @@ It has three surfaces over the same core:
 ## Install
 
 Use Python 3.12 or later. Download
-[`llmkit-0.3.0-py3-none-any.whl`](https://github.com/magilegis/llm-kit/releases/download/v0.3.0/llmkit-0.3.0-py3-none-any.whl)
-from the [GitHub release](https://github.com/magilegis/llm-kit/releases/tag/v0.3.0).
+[`llmkit-0.3.1-py3-none-any.whl`](https://github.com/magilegis/llm-kit/releases/download/v0.3.1/llmkit-0.3.1-py3-none-any.whl)
+from the [GitHub release](https://github.com/magilegis/llm-kit/releases/tag/v0.3.1).
 In the download directory on macOS or Linux, run
 
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install ./llmkit-0.3.0-py3-none-any.whl
+python -m pip install ./llmkit-0.3.1-py3-none-any.whl
 llmkit --version
 ```
 
 For optional tokenizer support, run
-`python -m pip install './llmkit-0.3.0-py3-none-any.whl[tokens]'`.
+`python -m pip install './llmkit-0.3.1-py3-none-any.whl[tokens]'`.
 For [MagicELISP](https://github.com/magilegis/MagicELISP), start Emacs
 with the environment active and run `M-x magic-setup`. Emacs starts
 the helper automatically.
@@ -151,10 +157,25 @@ SSE stream, as plain dicts.
 ```python
 gw.endpoints()   # == GET /api/endpoints
 gw.catalog()     # == GET /api/catalog
+gw.models()      # == GET /api/models (includes availability fields)
+gw.providers()   # == GET /api/providers
+gw.auth_status() # == GET /api/auth/status (passive; no refresh/write)
+gw.auth_accounts() # == GET /api/auth/accounts
 gw.usage()       # == GET /api/usage
 gw.quota()       # == GET /api/quota
 gw.budgets()     # == GET /api/budgets
+gw.endpoint_configure({...})  # local/custom endpoint or API key, no inference
 ```
+
+Provider authentication flows are also methods on `LLMKit`:
+`auth_login_start(provider, method)`, `auth_login_poll(session_id)`,
+`auth_login_submit(session_id, input_text)`, `auth_login_cancel(session_id)` and
+`auth_logout(provider, setting_id=...)`. Provider-specific OAuth lives in
+llm-kit; passive `auth_status()` never refreshes tokens, starts login, consumes
+credits, or modifies another application's credential store. Full-content
+`provider-exchanges.jsonl` retention is opt-in via `exchange_log_path=` or
+`LLMKIT_EXCHANGE_LOG=1`; ordinary accounting and diagnostic receipts are always
+kept.
 
 **Client attribution.** Pass `client_id=` (on the constructor as a default, or
 per call) so in-process callers are metered into the usage journal just like
@@ -214,6 +235,12 @@ server later (or run both) without any contract change.
 | `GET`  | `/api/usage` | Usage rollups, optionally `?client=`. |
 | `GET`  | `/api/budgets` | Budget windows and current spend. |
 | `GET`  | `/api/quota` | Subscription/quota window status. |
+| `GET`  | `/api/providers` | Provider onboarding descriptors and availability counts. |
+| `GET`  | `/api/auth/status` | Passive credential/account status (no refresh or write). |
+| `GET`  | `/api/auth/accounts` | Configured account/credential slots without secrets. |
+| `POST` | `/api/auth/login/start`, `/poll`, `/submit`, `/cancel` | Interactive Codex/xAI login flows. |
+| `POST` | `/api/auth/logout` | Remove llm-kit-owned credentials (external stores preserved). |
+| `POST` | `/api/endpoint/configure` | Add/replace a local/custom endpoint or store an API key. |
 | `GET`  | `/api/balance` | Provider balance health, optionally `?endpoint_id=`. |
 | `GET`  | `/healthz` | Liveness (never requires auth). |
 
@@ -275,8 +302,13 @@ default). See **[`CONFIG.md`](CONFIG.md)** for the full reference:
 
 - every `LLMKIT_*` environment variable,
 - `quotas.json` — subscription/quota windows and per-client controls,
-- `registry.json` — override or extend the built-in endpoint catalog,
+- `registry.json` — override or extend the built-in endpoint catalog (also
+  written by `endpoint/configure` for local/custom endpoints),
+- `credentials.json` — private API-key/OAuth store managed by llm-kit
+  (`0600`; external Codex/OMP stores stay read-only during inspection),
 - `LLMKIT_AUTH_TOKENS` — optional bearer-token auth with client binding.
+- `LLMKIT_EXCHANGE_LOG=1` — explicit opt-in for full-content
+  `provider-exchanges.jsonl` retention; off by default.
 
 ### Overriding the provider catalog
 

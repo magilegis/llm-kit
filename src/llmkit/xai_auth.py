@@ -78,6 +78,46 @@ def load_xai_access_token(
         return XAIAuthStatus(None, str(exc), auth_path)
 
 
+def inspect_xai_access_token(
+    *,
+    path: Path | None = None,
+    now: datetime | None = None,
+) -> XAIAuthStatus:
+    """Inspect the xAI OAuth credential without refreshing, locking, or writing.
+
+    Passive inspection is intentionally read-only: it opens an OAuth SQLite store
+    with ``mode=ro`` and reads a standalone JSON file without creating a lock
+    file. It never mutates Oh My Pi's or any other application's credential store.
+    """
+    auth_path = path or _default_xai_auth_path()
+    try:
+        if _is_sqlite_credential_store(auth_path):
+            rows = _read_sqlite_credential_rows(auth_path, readonly=True)
+        else:
+            rows = _read_json_credential_rows(auth_path)
+        row = _select_oauth_row(rows)
+        credential = _parse_credential_data(row)
+    except Exception as exc:
+        return XAIAuthStatus(None, str(exc), auth_path)
+    token = credential.get("access")
+    if not isinstance(token, str) or not token:
+        return XAIAuthStatus(
+            None,
+            f"xAI OAuth credential at {auth_path} has no access token.",
+            auth_path,
+        )
+    expires_at = _milliseconds_datetime(credential.get("expires"))
+    current = now or datetime.now(UTC)
+    if expires_at is not None and current >= expires_at:
+        return XAIAuthStatus(
+            None,
+            f"xAI OAuth access token in {auth_path} expired at {expires_at.isoformat()}.",
+            auth_path,
+            expires_at,
+        )
+    return XAIAuthStatus(token, None, auth_path, expires_at)
+
+
 def xai_login_instruction(status: XAIAuthStatus | None = None) -> str:
     """Return a safe operator-facing remediation without credential values."""
     reason = (
@@ -158,11 +198,17 @@ def _status_from_credential(
     return XAIAuthStatus(token, None, path, expires_at)
 
 
-def _read_sqlite_credential_rows(path: Path) -> list[dict[str, Any]]:
+def _read_sqlite_credential_rows(
+    path: Path, *, readonly: bool = False
+) -> list[dict[str, Any]]:
     if not path.exists():
         raise ValueError(f"xAI OAuth credential store is missing at {path}.")
     try:
-        with sqlite3.connect(path, timeout=5.0) as connection:
+        if readonly:
+            connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
+        else:
+            connection = sqlite3.connect(path, timeout=5.0)
+        with connection:
             connection.row_factory = sqlite3.Row
             rows = connection.execute(
                 """SELECT id, provider, credential_type, data, disabled_cause,

@@ -63,6 +63,20 @@ ANTIGRAVITY_AUTH_SETTING_ID = "antigravity_cli_oauth_access_token"
 ZAI_CODING_OAUTH_SETTING_ID = "zai_coding_oauth_access_token"
 KIMI_GLOBAL_OAUTH_SETTING_ID = "kimi_code_global_oauth_access_token"
 KIMI_CN_OAUTH_SETTING_ID = "kimi_code_oauth_access_token"
+ANTHROPIC_PROVIDER_ID = "anthropic"
+ANTHROPIC_AUTH_SETTING_ID = "anthropic_oauth_access_token"
+OPENROUTER_PROVIDER_ID = "openrouter"
+OPENROUTER_AUTH_SETTING_ID = "openrouter_api_key"
+GOOGLE_AI_ULTRA_PROVIDER_ID = "google-ai-ultra"
+GOOGLE_AI_ULTRA_AUTH_SETTING_ID = "google_ai_ultra_oauth_access_token"
+GITHUB_COPILOT_PROVIDER_ID = "github-copilot"
+GITHUB_COPILOT_AUTH_SETTING_ID = "github_copilot_oauth_access_token"
+CURSOR_PROVIDER_ID = "cursor"
+CURSOR_AUTH_SETTING_ID = "cursor_oauth_access_token"
+DEVIN_PROVIDER_ID = "devin"
+DEVIN_AUTH_SETTING_ID = "devin_oauth_access_token"
+KIRO_PROVIDER_ID = "kiro"
+KIRO_AUTH_SETTING_ID = "kiro_oauth_access_token"
 
 OAUTH_PROVIDERS: dict[str, dict[str, Any]] = {
     CODEX_PROVIDER_ID: {
@@ -101,6 +115,55 @@ OAUTH_PROVIDERS: dict[str, dict[str, Any]] = {
         "setting_id": KIMI_CN_OAUTH_SETTING_ID,
         "env_candidates": ["KIMI_API_KEY", "KIMI_CODE_API_KEY"],
     },
+    ANTHROPIC_PROVIDER_ID: {
+        "display_name": "Anthropic Claude Pro/Max",
+        "login_methods": ["browser"],
+        "setting_id": ANTHROPIC_AUTH_SETTING_ID,
+        "env_candidates": ["ANTHROPIC_API_KEY"],
+    },
+    OPENROUTER_PROVIDER_ID: {
+        "display_name": "OpenRouter (OAuth sign-in)",
+        "login_methods": ["browser"],
+        "setting_id": OPENROUTER_AUTH_SETTING_ID,
+        "env_candidates": ["OPENROUTER_API_KEY"],
+        "result_kind": "api_key",
+    },
+    GOOGLE_AI_ULTRA_PROVIDER_ID: {
+        "display_name": "Google AI Ultra (DPoP-bound sign-in)",
+        "login_methods": ["browser"],
+        "setting_id": GOOGLE_AI_ULTRA_AUTH_SETTING_ID,
+        "env_candidates": [],
+    },
+    GITHUB_COPILOT_PROVIDER_ID: {
+        "display_name": "GitHub Copilot",
+        "login_methods": ["device_code"],
+        "setting_id": GITHUB_COPILOT_AUTH_SETTING_ID,
+        "env_candidates": ["COPILOT_GITHUB_TOKEN"],
+    },
+    CURSOR_PROVIDER_ID: {
+        "display_name": "Cursor",
+        "login_methods": ["device_code"],
+        "setting_id": CURSOR_AUTH_SETTING_ID,
+        "env_candidates": ["CURSOR_ACCESS_TOKEN"],
+    },
+    DEVIN_PROVIDER_ID: {
+        "display_name": "Devin",
+        "login_methods": ["browser"],
+        "setting_id": DEVIN_AUTH_SETTING_ID,
+        "env_candidates": ["DEVIN_API_KEY"],
+    },
+    KIRO_PROVIDER_ID: {
+        "display_name": "Kiro",
+        "login_methods": ["device_code"],
+        "setting_id": KIRO_AUTH_SETTING_ID,
+        "env_candidates": ["KIRO_API_KEY"],
+    },
+}
+
+OAUTH_MIXED_API_KEY_PROVIDERS = {
+    provider
+    for provider, config in OAUTH_PROVIDERS.items()
+    if config.get("result_kind") == "api_key"
 }
 
 OAUTH_SETTING_TO_PROVIDER: dict[str, str] = {
@@ -467,6 +530,23 @@ def oauth_status(provider: str, *, now: float | None = None) -> dict[str, Any]:
             "login_methods": [],
             "login_available": False,
         }
+    if provider in OAUTH_MIXED_API_KEY_PROVIDERS:
+        setting_id = str(config["setting_id"])
+        api_status = api_key_status(setting_id)
+        active = {
+            "provider": provider,
+            "display_name": config["display_name"],
+            "setting_id": setting_id,
+            "kind": "api_key",
+            "configured": bool(api_status.get("configured")),
+            "state": api_status.get("state"),
+            "source": api_status.get("source"),
+            "expired": False,
+            "refreshable": False,
+            "login_methods": list(config["login_methods"]),
+            "login_available": True,
+        }
+        return active
     stored_entry = _stored_oauth_entry(provider)
     stored = _stored_status(provider, stored_entry, now=current)
     external = _external_oauth_status(provider, now=current)
@@ -510,6 +590,8 @@ def setting_status(setting_id: str) -> dict[str, Any]:
         }
     provider = OAUTH_SETTING_TO_PROVIDER.get(setting_id)
     if provider is not None:
+        if provider in OAUTH_MIXED_API_KEY_PROVIDERS:
+            return api_key_status(setting_id)
         status = dict(oauth_status(provider))
         status["setting_id"] = setting_id
         return status
@@ -588,10 +670,72 @@ def _refresh_kimi_stored(provider: str, entry: dict[str, Any]) -> dict[str, Any]
     }
 
 
+def _refresh_generic_stored(provider: str, entry: dict[str, Any], upstream_builder: Any) -> dict[str, Any]:
+    updated = upstream_builder(entry)
+    _store_oauth_entry(provider, updated)
+    result = {
+        "access_token": updated.get("access_token"),
+        "account_id": updated.get("account_id"),
+        "source": "llm-kit",
+        "error": None,
+    }
+    if updated.get("email"):
+        result["email"] = updated.get("email")
+    return result
+
+
+def _refresh_anthropic_stored(entry: dict[str, Any]) -> dict[str, Any]:
+    from llmkit.oauth_flows import refresh_anthropic_token
+
+    return _refresh_generic_stored(ANTHROPIC_PROVIDER_ID, entry, refresh_anthropic_token)
+
+
+def _refresh_google_ai_ultra_stored(entry: dict[str, Any]) -> dict[str, Any]:
+    from llmkit.oauth_flows import refresh_google_ai_ultra_token
+
+    return _refresh_generic_stored(GOOGLE_AI_ULTRA_PROVIDER_ID, entry, refresh_google_ai_ultra_token)
+
+
+def _refresh_cursor_stored(entry: dict[str, Any]) -> dict[str, Any]:
+    from llmkit.oauth_flows import refresh_cursor_token
+
+    return _refresh_generic_stored(CURSOR_PROVIDER_ID, entry, refresh_cursor_token)
+
+
+def _refresh_devin_stored(entry: dict[str, Any]) -> dict[str, Any]:
+    from llmkit.oauth_flows import refresh_devin_token
+
+    return _refresh_generic_stored(DEVIN_PROVIDER_ID, entry, refresh_devin_token)
+
+
+def _refresh_kiro_stored(entry: dict[str, Any]) -> dict[str, Any]:
+    from llmkit.oauth_flows import refresh_kiro_token
+
+    return _refresh_generic_stored(KIRO_PROVIDER_ID, entry, refresh_kiro_token)
+
+
+def _refresh_github_copilot_stored(entry: dict[str, Any]) -> dict[str, Any]:
+    token = entry.get("refresh_token") or entry.get("access_token")
+    if not isinstance(token, str) or not token:
+        raise ValueError("GitHub Copilot credential has no token")
+    updated = {
+        **entry,
+        "access_token": token,
+        "refresh_token": token,
+        "updated_at": datetime.now(UTC).isoformat(),
+    }
+    _store_oauth_entry(GITHUB_COPILOT_PROVIDER_ID, updated)
+    return {"access_token": token, "account_id": None, "source": "llm-kit", "error": None}
+
+
 def resolve_oauth_credential(
     provider: str, *, refresh: bool = True
 ) -> dict[str, Any]:
     """Resolve a usable OAuth credential internally (never returned in status)."""
+    if provider in OAUTH_MIXED_API_KEY_PROVIDERS:
+        config = OAUTH_PROVIDERS[provider]
+        value, source = resolve_api_key(str(config["setting_id"]))
+        return {"access_token": value, "account_id": None, "source": source, "error": None if value else "API key is not configured"}
     stored_entry = _stored_oauth_entry(provider)
     now = time.time()
     if _stored_entry_valid(stored_entry, now=now):
@@ -617,6 +761,18 @@ def resolve_oauth_credential(
                     refreshed = _refresh_zai_stored(stored_entry)
                 elif provider in {KIMI_GLOBAL_PROVIDER_ID, KIMI_CN_PROVIDER_ID}:
                     refreshed = _refresh_kimi_stored(provider, stored_entry)
+                elif provider == ANTHROPIC_PROVIDER_ID:
+                    refreshed = _refresh_anthropic_stored(stored_entry)
+                elif provider == GOOGLE_AI_ULTRA_PROVIDER_ID:
+                    refreshed = _refresh_google_ai_ultra_stored(stored_entry)
+                elif provider == GITHUB_COPILOT_PROVIDER_ID:
+                    refreshed = _refresh_github_copilot_stored(stored_entry)
+                elif provider == CURSOR_PROVIDER_ID:
+                    refreshed = _refresh_cursor_stored(stored_entry)
+                elif provider == DEVIN_PROVIDER_ID:
+                    refreshed = _refresh_devin_stored(stored_entry)
+                elif provider == KIRO_PROVIDER_ID:
+                    refreshed = _refresh_kiro_stored(stored_entry)
                 else:
                     raise ValueError(f"unsupported OAuth provider: {provider}")
                 return refreshed
@@ -684,6 +840,8 @@ def resolve_setting_value(setting_id: str | None) -> tuple[str | None, str | Non
         return result["account_id"], result["source"]
     provider = OAUTH_SETTING_TO_PROVIDER.get(setting_id)
     if provider is not None:
+        if provider in OAUTH_MIXED_API_KEY_PROVIDERS:
+            return resolve_api_key(setting_id)
         result = resolve_oauth_credential(provider)
         return result["access_token"], result["source"]
     return resolve_api_key(setting_id)
@@ -1282,6 +1440,48 @@ def login_start(provider: str, method: str | None = None) -> dict[str, Any]:
         if chosen != "device_code":
             raise ValueError("Kimi Code login uses device_code")
         session = start_kimi_device(global_deployment=provider == KIMI_GLOBAL_PROVIDER_ID)
+    elif provider == ANTHROPIC_PROVIDER_ID:
+        from llmkit.oauth_flows import start_anthropic_browser
+
+        if chosen != "browser":
+            raise ValueError("Anthropic login uses browser/manual-code input")
+        session = start_anthropic_browser()
+    elif provider == OPENROUTER_PROVIDER_ID:
+        from llmkit.oauth_flows import start_openrouter_browser
+
+        if chosen != "browser":
+            raise ValueError("OpenRouter login uses browser/manual-code input")
+        session = start_openrouter_browser()
+    elif provider == GOOGLE_AI_ULTRA_PROVIDER_ID:
+        from llmkit.oauth_flows import start_google_ai_ultra
+
+        if chosen != "browser":
+            raise ValueError("Google AI Ultra login uses browser/manual-code input")
+        session = start_google_ai_ultra()
+    elif provider == GITHUB_COPILOT_PROVIDER_ID:
+        from llmkit.oauth_flows import start_github_copilot_device
+
+        if chosen != "device_code":
+            raise ValueError("GitHub Copilot login uses device_code")
+        session = start_github_copilot_device()
+    elif provider == CURSOR_PROVIDER_ID:
+        from llmkit.oauth_flows import start_cursor_browser
+
+        if chosen != "device_code":
+            raise ValueError("Cursor login uses device_code polling")
+        session = start_cursor_browser()
+    elif provider == DEVIN_PROVIDER_ID:
+        from llmkit.oauth_flows import start_devin_browser
+
+        if chosen != "browser":
+            raise ValueError("Devin login uses browser/manual-code input")
+        session = start_devin_browser()
+    elif provider == KIRO_PROVIDER_ID:
+        from llmkit.oauth_flows import start_kiro_builder
+
+        if chosen != "device_code":
+            raise ValueError("Kiro login uses Builder ID device_code")
+        session = start_kiro_builder()
     else:  # pragma: no cover - guarded by OAUTH_PROVIDERS
         raise ValueError(f"Unsupported login provider: {provider}")
     session["provider"] = provider
@@ -1332,6 +1532,30 @@ def login_submit(session_id: str, input_text: str) -> dict[str, Any]:
                 session.pop("process", None)
                 session.pop("temp_dir", None)
                 status = oauth_status(ANTIGRAVITY_PROVIDER_ID)
+            elif provider == ANTHROPIC_PROVIDER_ID:
+                from llmkit.oauth_flows import submit_anthropic_code
+
+                entry = submit_anthropic_code(session, input_text)
+                _store_oauth_entry(ANTHROPIC_PROVIDER_ID, entry)
+                status = oauth_status(ANTHROPIC_PROVIDER_ID)
+            elif provider == OPENROUTER_PROVIDER_ID:
+                from llmkit.oauth_flows import submit_openrouter_code
+
+                result = submit_openrouter_code(session, input_text)
+                set_api_key(OPENROUTER_AUTH_SETTING_ID, result["api_key"])
+                status = oauth_status(OPENROUTER_PROVIDER_ID)
+            elif provider == GOOGLE_AI_ULTRA_PROVIDER_ID:
+                from llmkit.oauth_flows import submit_google_ai_ultra_code
+
+                entry = submit_google_ai_ultra_code(session, input_text)
+                _store_oauth_entry(GOOGLE_AI_ULTRA_PROVIDER_ID, entry)
+                status = oauth_status(GOOGLE_AI_ULTRA_PROVIDER_ID)
+            elif provider == DEVIN_PROVIDER_ID:
+                from llmkit.oauth_flows import submit_devin_code
+
+                entry = submit_devin_code(session, input_text)
+                _store_oauth_entry(DEVIN_PROVIDER_ID, entry)
+                status = oauth_status(DEVIN_PROVIDER_ID)
             else:
                 raise ValueError(f"Provider '{provider}' does not accept manual authorization input")
             session["status"] = "complete"
@@ -1386,6 +1610,48 @@ def login_poll(session_id: str) -> dict[str, Any]:
                 else:
                     session["status"] = status
                     session["error"] = error or "Kimi login failed"
+            elif provider == GITHUB_COPILOT_PROVIDER_ID:
+                from llmkit.oauth_flows import poll_github_copilot_device
+
+                status, entry, error = poll_github_copilot_device(session)
+                if status == "complete" and entry is not None:
+                    _store_oauth_entry(provider, entry)
+                    session["status"] = "complete"
+                    session["auth_status"] = oauth_status(provider)
+                    session.pop("error", None)
+                elif status == "pending":
+                    session["status"] = "pending"
+                else:
+                    session["status"] = status
+                    session["error"] = error or "GitHub Copilot login failed"
+            elif provider == CURSOR_PROVIDER_ID:
+                from llmkit.oauth_flows import poll_cursor_device
+
+                status, entry, error = poll_cursor_device(session)
+                if status == "complete" and entry is not None:
+                    _store_oauth_entry(provider, entry)
+                    session["status"] = "complete"
+                    session["auth_status"] = oauth_status(provider)
+                    session.pop("error", None)
+                elif status == "pending":
+                    session["status"] = "pending"
+                else:
+                    session["status"] = status
+                    session["error"] = error or "Cursor login failed"
+            elif provider == KIRO_PROVIDER_ID:
+                from llmkit.oauth_flows import poll_kiro_builder
+
+                status, entry, error = poll_kiro_builder(session)
+                if status == "complete" and entry is not None:
+                    _store_oauth_entry(provider, entry)
+                    session["status"] = "complete"
+                    session["auth_status"] = oauth_status(provider)
+                    session.pop("error", None)
+                elif status == "pending":
+                    session["status"] = "pending"
+                else:
+                    session["status"] = status
+                    session["error"] = error or "Kiro login failed"
             else:
                 raise ValueError(f"Unsupported device-code provider: {provider}")
         except Exception as exc:
@@ -1427,6 +1693,11 @@ def logout(provider: str | None = None, *, setting_id: str | None = None) -> dic
             if target_provider in store["oauth"]:
                 store["oauth"].pop(target_provider, None)
                 removed_oauth.append(target_provider)
+        if provider in OAUTH_MIXED_API_KEY_PROVIDERS:
+            setting = str(OAUTH_PROVIDERS[provider]["setting_id"])
+            if setting in store["api_keys"]:
+                store["api_keys"].pop(setting, None)
+                removed_settings.append(setting)
         if target_setting is not None:
             if target_setting in store["api_keys"]:
                 store["api_keys"].pop(target_setting, None)

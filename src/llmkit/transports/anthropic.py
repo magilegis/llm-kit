@@ -65,6 +65,30 @@ __all__ = [
 
 
 
+def _anthropic_request_headers(api_key: str, runtime_headers: dict[str, str] | None = None) -> dict[str, str]:
+    """Build Messages API headers, including Claude Code OAuth shaping when applicable."""
+    if "sk-ant-oat" in api_key:
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "anthropic-version": ANTHROPIC_VERSION,
+            "content-type": "application/json",
+            "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14",
+            "anthropic-dangerous-direct-browser-access": "true",
+            "User-Agent": "claude-cli/2.1.0",
+            "x-app": "cli",
+        }
+    else:
+        headers = {
+            "x-api-key": api_key,
+            "Authorization": f"Bearer {api_key}",
+            "anthropic-version": ANTHROPIC_VERSION,
+            "content-type": "application/json",
+        }
+    if runtime_headers:
+        headers.update(runtime_headers)
+    return headers
+
+
 class AnthropicCompatTransport:
     """Transport for Anthropic-compatible Messages APIs."""
 
@@ -121,14 +145,7 @@ class AnthropicCompatTransport:
             ),
         )
 
-        headers = {
-            "x-api-key": api_key,
-            "Authorization": f"Bearer {api_key}",
-            "anthropic-version": ANTHROPIC_VERSION,
-            "content-type": "application/json",
-        }
-        if runtime_headers:
-            headers.update(runtime_headers)
+        headers = _anthropic_request_headers(api_key, runtime_headers)
 
         url = f"{endpoint.base_url.rstrip('/')}/v1/messages"
         verify_wire_tools(endpoint, request, payload)
@@ -212,14 +229,7 @@ class AnthropicCompatTransport:
             ),
         )
 
-        headers = {
-            "x-api-key": api_key,
-            "Authorization": f"Bearer {api_key}",
-            "anthropic-version": ANTHROPIC_VERSION,
-            "content-type": "application/json",
-        }
-        if runtime_headers:
-            headers.update(runtime_headers)
+        headers = _anthropic_request_headers(api_key, runtime_headers)
 
         url = f"{endpoint.base_url.rstrip('/')}/v1/messages"
         verify_wire_tools(endpoint, request, payload)

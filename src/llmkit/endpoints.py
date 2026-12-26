@@ -68,6 +68,8 @@ def wire_format_for_protocol(protocol: str) -> str:
         return "xai_responses"
     if protocol == "antigravity-acp":
         return "antigravity_acp"
+    if protocol == "google-interactions":
+        return "google_interactions"
     return "custom"
 
 
@@ -80,6 +82,8 @@ def dialect_id_for_endpoint(endpoint: ProviderEndpoint) -> str:
         return "xai_oauth_responses"
     if endpoint.protocol == "antigravity-acp":
         return "antigravity_cli_acp"
+    if endpoint.protocol == "google-interactions":
+        return "google_ai_ultra_interactions"
     if wire_format == "openai_compatible":
         return f"{provider_key}_openai_compat"
     if wire_format == "anthropic_compatible":

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "llmkit"
-version = "0.3.2"
+version = "0.3.3"
 description = "An embeddable multi-provider LLM execution core with a stable v2 completion envelope, unified usage/budget/quota accounting, provider caching, and credential rotation."
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -31,6 +31,7 @@ classifiers = [
 # pymupdf, ...) are required by the network service.
 dependencies = [
     "httpx>=0.27",
+    "cryptography>=43",
 ]
 
 [project.optional-dependencies]

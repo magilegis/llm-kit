@@ -124,6 +124,19 @@ the latest Oh My Pi catalogue/auth rules (19.8.14) and kept inside llm-kit:
 - **Additional existing-provider endpoints** — MiniMax Token Plan variants,
   Xiaomi Token Plan regions, and Z.ai OAuth coding-plan endpoint alongside the
   existing API-key endpoints.
+- **Anthropic Claude Pro/Max OAuth** — PKCE authorization-code flow and token
+  refresh, with OAuth-shaped Messages API headers; `ANTHROPIC_API_KEY` remains
+  accepted through the same endpoint setting.
+- **OpenRouter OAuth** — PKCE browser sign-in yielding a durable OpenRouter API
+  key stored in llm-kit's private store; the existing API-key flow remains.
+- **Google AI Ultra** — loopback/PKCE manual-code flow with a per-sign-in
+  DPoP P-256 key, Google token endpoint proofs/nonce retries, and the Gemini
+  Interactions API `interactions:createPerUserQuota` transport.
+- **GitHub Copilot** — GitHub device-code sign-in and Copilot API headers.
+- **Cursor, Devin and Kiro** — sign-in/credential onboarding flows are exposed
+  (`cursor`, `devin`, `kiro`); their native inference protocols are not yet
+  implemented in llm-kit, so they are marked `auth_only` rather than falsely
+  advertised as routable model endpoints.
 
 Provider and endpoint availability is discoverable from `providers`,
 `models`, and `auth/status`; secret values are never returned. The direct

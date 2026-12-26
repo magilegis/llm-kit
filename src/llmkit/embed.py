@@ -162,6 +162,7 @@ class LLMKit:
             ("codex", "codex_transport"),
             ("xai", "xai_transport"),
             ("antigravity", "antigravity_transport"),
+            ("google_interactions", "google_interactions_transport"),
         ):
             if family in overrides:
                 kwargs[service_kwarg] = overrides[family]

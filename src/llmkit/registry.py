@@ -181,6 +181,12 @@ _SETTING_ENV_CANDIDATES: dict[str, tuple[str, ...]] = {
     CODEX_ACCOUNT_SETTING_ID: (),
     XAI_AUTH_SETTING_ID: (),
     "antigravity_cli_oauth_access_token": (),
+    "anthropic_oauth_access_token": ("ANTHROPIC_API_KEY",),
+    "google_ai_ultra_oauth_access_token": (),
+    "github_copilot_oauth_access_token": ("COPILOT_GITHUB_TOKEN",),
+    "cursor_oauth_access_token": ("CURSOR_ACCESS_TOKEN",),
+    "devin_oauth_access_token": ("DEVIN_API_KEY",),
+    "kiro_oauth_access_token": ("KIRO_API_KEY",),
     "zai_coding_oauth_access_token": (),
     "kimi_code_global_oauth_access_token": ("KIMI_CODE_GLOBAL_API_KEY",),
     "kimi_code_oauth_access_token": ("KIMI_API_KEY", "KIMI_CODE_API_KEY"),
@@ -3387,6 +3393,124 @@ _EXTRA_ENDPOINTS: tuple[ProviderEndpoint, ...] = (
         ),
     ),
 )
+
+
+_OAUTH_SEVEN_ENDPOINTS: tuple[ProviderEndpoint, ...] = (
+    ProviderEndpoint(
+        id="anthropic-direct",
+        provider_id="anthropic",
+        display_name="Anthropic Claude (Messages API)",
+        protocol="anthropic-messages",
+        region="global",
+        base_url="https://api.anthropic.com",
+        auth_secret_id="anthropic_oauth_access_token",
+        default_model="claude-opus-5-6",
+        pricing_mode="subscription",
+        capabilities=("chat", "streaming", "json", "tool_use", "reasoning", "vision"),
+        notes=(
+            "First-party Anthropic Messages endpoint. Supports Claude Pro/Max OAuth "
+            "sign-in (PKCE) or ANTHROPIC_API_KEY via the same credential setting."
+        ),
+        source_urls=("https://docs.anthropic.com/",),
+        allow_custom_model=True,
+        supports_model_listing=True,
+        default_budget_policy=_DEFAULT_BUDGET,
+        metadata={
+            "auth_mode": "anthropic_oauth_or_api_key",
+            "onboarding": {"kind": "oauth", "flow": "anthropic"},
+            "upstream_source": "oh-my-pi anthropic 19.8.14",
+        },
+        models=tuple(
+            _model(model_id, display, context=1_000_000, max_output=128_000,
+                   capabilities=("chat", "streaming", "json", "tool_use", "reasoning", "vision"))
+            for model_id, display in (
+                ("claude-opus-5-6", "Claude Opus 5.6"),
+                ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
+                ("claude-sonnet-5", "Claude Sonnet 5"),
+                ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+                ("claude-haiku-5-5", "Claude Haiku 5.5"),
+                ("claude-fable-5", "Claude Fable 5"),
+                ("claude-mythos-5", "Claude Mythos 5"),
+                ("claude-fable-5-1", "Claude Fable 5.1"),
+                ("claude-mythos-5-1", "Claude Mythos 5.1"),
+                ("claude-fable-5-2", "Claude Fable 5.2"),
+                ("claude-mythos-5-2", "Claude Mythos 5.2"),
+            )
+        ),
+    ),
+    ProviderEndpoint(
+        id="google-ai-ultra",
+        provider_id="google-ai-ultra",
+        display_name="Google AI Ultra (Gemini Interactions)",
+        protocol="google-interactions",
+        region="global",
+        base_url="https://generativelanguage.googleapis.com/v1beta",
+        auth_secret_id="google_ai_ultra_oauth_access_token",
+        default_model="gemini-helium",
+        pricing_mode="subscription",
+        capabilities=("chat", "streaming", "json", "reasoning", "vision"),
+        notes=(
+            "Google AI Ultra plan via the Gemini Interactions API per-user-quota method. "
+            "Uses a DPoP-bound OAuth grant; the plan's monthly allowance applies."
+        ),
+        source_urls=("https://ai.google.dev/",),
+        allow_custom_model=False,
+        supports_model_listing=False,
+        default_budget_policy=_DEFAULT_BUDGET,
+        metadata={
+            "auth_mode": "google_ai_ultra_dpop",
+            "provider_endpoint": "/interactions:createPerUserQuota",
+            "onboarding": {"kind": "oauth", "flow": "google-ai-ultra"},
+            "upstream_source": "oh-my-pi google-ai-ultra 19.8.14",
+        },
+        models=tuple(
+            _model(model_id, display, context=1_048_576, max_output=65_536,
+                   capabilities=("chat", "streaming", "json", "reasoning", "vision"))
+            for model_id, display in (
+                ("gemini-helium", "Gemini Helium"),
+                ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+                ("gemini-4-neon", "Gemini 4 Neon"),
+                ("gemini-4-carbon", "Gemini 4 Carbon"),
+                ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"),
+            )
+        ),
+    ),
+    ProviderEndpoint(
+        id="github-copilot-openai",
+        provider_id="github-copilot",
+        display_name="GitHub Copilot",
+        protocol="openai-chat",
+        region="global",
+        base_url="https://api.githubcopilot.com",
+        auth_secret_id="github_copilot_oauth_access_token",
+        default_model="gpt-6.1-sol",
+        pricing_mode="subscription",
+        capabilities=("chat", "streaming", "json", "tool_use", "reasoning", "vision"),
+        notes=(
+            "GitHub Copilot OpenAI-compatible endpoint. Sign in with GitHub device flow "
+            "or set COPILOT_GITHUB_TOKEN; runtime sends Copilot CLI/chat identity headers."
+        ),
+        source_urls=("https://docs.github.com/en/copilot",),
+        allow_custom_model=True,
+        supports_model_listing=True,
+        default_budget_policy=_DEFAULT_BUDGET,
+        metadata={
+            "auth_mode": "github_copilot_oauth",
+            "requires_copilot_headers": True,
+            "onboarding": {"kind": "oauth", "flow": "github-copilot"},
+            "upstream_source": "oh-my-pi github-copilot 19.8.14",
+        },
+        models=_seed_models(
+            ("gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.1-sol-1m", "gpt-6.1-terra-1m",
+             "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol",
+             "gpt-5.6-luna", "claude-sonnet-5-5", "claude-opus-5-5",
+             "claude-haiku-5.5-1m", "grok-4.6", "grok-4.7"),
+            capabilities=("chat", "streaming", "json", "tool_use", "reasoning", "vision"),
+        ),
+    ),
+)
+
+_EXTRA_ENDPOINTS = _EXTRA_ENDPOINTS + _OAUTH_SEVEN_ENDPOINTS
 
 _BUILTIN_ENDPOINTS = _BUILTIN_ENDPOINTS + _EXTRA_ENDPOINTS
 

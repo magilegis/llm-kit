@@ -77,6 +77,7 @@ from llmkit.transports import (
     AnthropicCompatTransport,
     AntigravityAcpTransport,
     CodexResponsesTransport,
+    GoogleInteractionsTransport,
     GeminiDirectRestTransport,
     MidStreamDisconnectError,
     OpenAICompatTransport,
@@ -151,6 +152,7 @@ class Service:
         codex_transport: CodexResponsesTransport | None = None,
         xai_transport: XAIResponsesTransport | None = None,
         antigravity_transport: AntigravityAcpTransport | None = None,
+        google_interactions_transport: GoogleInteractionsTransport | None = None,
         exchange_log_path: Path | None = None,
         magic_environment: dict[str, Any] | None = None,
     ) -> None:
@@ -162,6 +164,7 @@ class Service:
         self.codex_transport = codex_transport or CodexResponsesTransport()
         self.xai_transport = xai_transport or XAIResponsesTransport()
         self.antigravity_transport = antigravity_transport or AntigravityAcpTransport()
+        self.google_interactions_transport = google_interactions_transport or GoogleInteractionsTransport()
         self.exchange_log_path = exchange_log_path or (self.state.root / "provider-exchanges.jsonl")
         # Full-content provider exchange retention is opt-in. Explicitly passing
         # ``exchange_log_path=`` or setting LLMKIT_EXCHANGE_LOG=1 opts in; ordinary
@@ -2809,12 +2812,25 @@ class Service:
             value = self._resolve_setting(setting_id)
             if value:
                 headers[header_name] = value
-        if isinstance(getattr(endpoint, "metadata", None), dict) and endpoint.metadata.get(
-            "requires_kimi_headers"
-        ):
+        metadata = getattr(endpoint, "metadata", None)
+        if isinstance(metadata, dict) and metadata.get("requires_kimi_headers"):
             from llmkit.oauth_flows import kimi_common_headers
 
             headers.update(kimi_common_headers())
+        if endpoint.provider_id == "github-copilot" or (
+            isinstance(metadata, dict) and metadata.get("requires_copilot_headers")
+        ):
+            headers.update(
+                {
+                    "User-Agent": "copilot/1.0.82",
+                    "Editor-Version": "copilot/1.0.82",
+                    "Copilot-Integration-Id": "copilot-chat",
+                    "Copilot-Harness-Id": "copilot-sdk",
+                    "Openai-Intent": "conversation-agent",
+                    "X-GitHub-Api-Version": "2026-08-01",
+                    "X-Initiator": "user",
+                }
+            )
         return headers
 
     def _parse_completion_request(self, payload: dict[str, Any]) -> CompletionRequest:

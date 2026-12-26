@@ -26,6 +26,7 @@ TRANSPORTS = {
     "codex-responses": TransportBinding("codex_transport", "responses"),
     "xai-responses": TransportBinding("xai_transport", "responses"),
     "antigravity-acp": TransportBinding("antigravity_transport", "antigravity"),
+    "google-interactions": TransportBinding("google_interactions_transport", "google_interactions"),
 }
 
 

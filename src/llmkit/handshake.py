@@ -108,7 +108,7 @@ def handshake_document(service_or_api: Any | None = None) -> dict[str, Any]:
     Shape::
 
         {
-          "llmkit_version": "0.3.2",
+          "llmkit_version": "0.3.3",
           "protocol_versions": [1],
           "operations": ["complete", "execute"],
           "features": { "candidate_resolution": true, "output_contract": false, ... },

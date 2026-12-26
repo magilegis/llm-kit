@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from llmkit.provider_auth import (
+    OAUTH_MIXED_API_KEY_PROVIDERS,
     OAUTH_PROVIDERS,
     endpoint_credential_status,
     setting_status,
@@ -39,6 +40,12 @@ _SETTING_LABELS = {
     "alibaba_token_plan_api_key": "QwenCloud Token Plan · International",
     "alibaba_token_plan_cn_api_key": "QwenCloud Token Plan · China",
     "antigravity_cli_oauth_access_token": "Antigravity CLI Google sign-in",
+    "anthropic_oauth_access_token": "Anthropic Claude Pro/Max sign-in or ANTHROPIC_API_KEY",
+    "google_ai_ultra_oauth_access_token": "Google AI Ultra DPoP sign-in",
+    "github_copilot_oauth_access_token": "GitHub Copilot sign-in or token",
+    "cursor_oauth_access_token": "Cursor sign-in",
+    "devin_oauth_access_token": "Devin sign-in or API key",
+    "kiro_oauth_access_token": "Kiro Builder ID sign-in or API key",
     "hunyuan_api_key": "Tencent Hunyuan API key",
     "kimi_code_global_oauth_access_token": "Kimi Code Global · sign-in or API key",
     "kimi_code_oauth_access_token": "Kimi Code China · sign-in or API key",
@@ -61,6 +68,12 @@ _SETTING_LABELS = {
 # Cosmetic provider labels only; provider identities still come from endpoints.
 _DISPLAY_NAMES = {
     "alibaba-coding-plan": "Alibaba Coding Plan",
+    "anthropic": "Anthropic Claude Pro/Max",
+    "cursor": "Cursor",
+    "devin": "Devin",
+    "github-copilot": "GitHub Copilot",
+    "google-ai-ultra": "Google AI Ultra",
+    "kiro": "Kiro",
     "alibaba-token-plan": "QwenCloud Token Plan",
     "antigravity-cli": "Google Antigravity CLI",
     "cerebras": "Cerebras",
@@ -367,7 +380,7 @@ def _provider_display_name(provider_id: str, endpoints: list[Any]) -> str:
 
 
 def _provider_kind(provider_id: str, endpoints: list[Any]) -> str:
-    if provider_id in OAUTH_PROVIDERS:
+    if provider_id in OAUTH_PROVIDERS and provider_id not in OAUTH_MIXED_API_KEY_PROVIDERS:
         return "oauth"
     onboarding_kinds = {
         (endpoint.metadata.get("onboarding") or {}).get("kind")
@@ -392,9 +405,9 @@ def _provider_auth_summary(
     endpoints: list[Any],
     status_doc: dict[str, Any],
 ) -> dict[str, Any]:
-    if provider_id in OAUTH_PROVIDERS:
+    if provider_id in OAUTH_PROVIDERS and provider_id not in OAUTH_MIXED_API_KEY_PROVIDERS:
         status = dict(status_doc.get("providers", {}).get(provider_id, {}))
-        return {
+        result = {
             "kind": "oauth",
             "configured": bool(status.get("configured")),
             "state": status.get("state", "missing"),
@@ -409,6 +422,9 @@ def _provider_auth_summary(
             "settings": [],
             "env_candidates": [],
         }
+        if status.get("email"):
+            result["email"] = status.get("email")
+        return result
     setting_ids: list[str] = []
     for endpoint in endpoints:
         for ref in getattr(endpoint, "auth_secret_refs", ()) or ():
@@ -458,7 +474,7 @@ def _provider_auth_summary(
         for candidate in safe["env_candidates"]:
             if candidate not in env_candidates:
                 env_candidates.append(str(candidate))
-    return {
+    result = {
         "kind": "api_key",
         "configured": configured,
         "state": "configured" if configured else ("expired" if expired else ("error" if errored else "missing")),
@@ -472,6 +488,10 @@ def _provider_auth_summary(
         "settings": settings,
         "env_candidates": sorted(env_candidates),
     }
+    if provider_id in OAUTH_PROVIDERS:
+        result["login_methods"] = list(OAUTH_PROVIDERS[provider_id]["login_methods"])
+        result["login_available"] = True
+    return result
 
 
 def provider_descriptors(service: Any) -> dict[str, Any]:
@@ -594,6 +614,33 @@ def provider_descriptors(service: Any) -> dict[str, Any]:
                 **totals,
             }
         )
+    represented = {provider["id"] for provider in providers}
+    for provider_id, config in OAUTH_PROVIDERS.items():
+        if provider_id in represented:
+            continue
+        auth = _provider_auth_summary(provider_id, [], status_doc)
+        providers.append(
+            {
+                "id": provider_id,
+                "display_name": _DISPLAY_NAMES.get(provider_id, str(config.get("display_name", provider_id))),
+                "kind": "oauth",
+                "categories": ["subscription", "auth_only"],
+                "auth": auth,
+                "endpoints": [],
+                "available": False,
+                "login_methods": list(auth.get("login_methods", [])),
+                "catalogued_models": 0,
+                "usable_models": 0,
+                "verified_models": 0,
+                "authentication_required_models": 0,
+                "quota_exhausted_models": 0,
+                "unavailable_models": 0,
+                "error_models": 0,
+                "auth_only": True,
+                "notes": "Sign-in and credential inspection are supported; inference transport is not yet available in llm-kit.",
+            }
+        )
+    providers.sort(key=lambda item: str(item["id"]))
     return {
         "generated_at": _now_iso(),
         "passive": True,

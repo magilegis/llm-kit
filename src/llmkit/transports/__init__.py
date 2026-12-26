@@ -35,11 +35,13 @@ from llmkit.transports import antigravity as antigravity
 from llmkit.transports import codex as codex
 from llmkit.transports import deepseek as deepseek
 from llmkit.transports import gemini as gemini
+from llmkit.transports import google_interactions as google_interactions
 from llmkit.transports import openai_compat as openai_compat
 from llmkit.transports import shared as shared
 from llmkit.transports import xai as xai
 from llmkit.transports.anthropic import *  # noqa: F401,F403
 from llmkit.transports.antigravity import AntigravityAcpTransport  # noqa: F401
+from llmkit.transports.google_interactions import GoogleInteractionsTransport  # noqa: F401
 from llmkit.transports.codex import *  # noqa: F401,F403
 from llmkit.transports.deepseek import *  # noqa: F401,F403
 from llmkit.transports.gemini import *  # noqa: F401,F403

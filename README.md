@@ -1,5 +1,9 @@
 # llm-kit
 
+<p align="center">
+  <img src="docs/logo/llm-kit-footed.svg" alt="llm-kit" width="180">
+</p>
+
 Repository: [magilegis/llm-kit](https://github.com/magilegis/llm-kit)
 
 A small, dependency-light **embeddable multi-provider LLM execution core**. It

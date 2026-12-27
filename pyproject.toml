@@ -4,11 +4,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "llmkit"
-version = "0.3.3"
+version = "0.3.3.1"
 description = "An embeddable multi-provider LLM execution core with a stable v2 completion envelope, unified usage/budget/quota accounting, provider caching, and credential rotation."
 readme = "README.md"
 license = "AGPL-3.0-or-later"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 authors = [
     { name = "Bijan Tavassoli", email = "bijan@tavasso.li" },
 ]
@@ -20,12 +20,13 @@ classifiers = [
     "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
     "Operating System :: MacOS",
     "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Topic :: Internet :: WWW/HTTP",
     "Topic :: Software Development :: Libraries",
 ]
 
-# llm-kit's only hard runtime dependency is httpx. Token estimation is
+# Runtime dependencies are httpx and cryptography. Token estimation is
 # optional (tiktoken); when it is absent llm-kit falls back to a heuristic
 # estimator. None of the CLI/preprocessing toolkit deps (click, rich, Pillow,
 # pymupdf, ...) are required by the network service.
@@ -65,12 +66,12 @@ include = [
 ]
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py311"
 line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "N", "UP", "B", "SIM"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.11"
 strict = true

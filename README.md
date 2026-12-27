@@ -37,29 +37,30 @@ It has three surfaces over the same core:
 - **Honest availability.** Catalogue membership is separate from credential,
   reachability, verification and quota availability (`verified`, `usable`,
   `authentication_required`, `quota_exhausted`, `unavailable`, `error`).
-- **Minimal footprint.** The only hard runtime dependency is
-  [`httpx`](https://www.python-httpx.org/). Token estimation via `tiktoken` is
-  an optional extra.
+- **Minimal footprint.** Runtime dependencies are
+  [`httpx`](https://www.python-httpx.org/) and `cryptography` (for Google AI
+  Ultra DPoP). Token estimation via `tiktoken` is an optional extra.
 
 > Interfaces are pre-1.0 and may change. The response envelope carries a
 > `schema_version` so consumers can pin behavior.
 
 ## Install
 
-Use Python 3.12 or later. Download
-[`llmkit-0.3.3-py3-none-any.whl`](https://github.com/magilegis/llm-kit/releases/download/v0.3.3/llmkit-0.3.3-py3-none-any.whl)
-from the [GitHub release](https://github.com/magilegis/llm-kit/releases/tag/v0.3.3).
+Use **Python 3.11 or later**. Download
+[`llmkit-0.3.3.1-py3-none-any.whl`](https://github.com/magilegis/llm-kit/releases/download/v0.3.3.1/llmkit-0.3.3.1-py3-none-any.whl)
+from the [GitHub release](https://github.com/magilegis/llm-kit/releases/tag/v0.3.3.1).
 In the download directory on macOS or Linux, run
 
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install ./llmkit-0.3.3-py3-none-any.whl
+python -m pip install ./llmkit-0.3.3.1-py3-none-any.whl
 llmkit --version
 ```
 
+Alternatively install from a checkout with `python -m pip install .`.
 For optional tokenizer support, run
-`python -m pip install './llmkit-0.3.3-py3-none-any.whl[tokens]'`.
+`python -m pip install './llmkit-0.3.3.1-py3-none-any.whl[tokens]'`.
 For [MagicELISP](https://github.com/magilegis/MagicELISP), start Emacs
 with the environment active and run `M-x magic-setup`. Emacs starts
 the helper automatically.

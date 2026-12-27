@@ -102,7 +102,7 @@ class GoogleInteractionsTransport:
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
-            "User-Agent": "llm-kit/0.3.3",
+            "User-Agent": "llm-kit/0.3.3.1",
         }
         if runtime_headers:
             headers.update(runtime_headers)
